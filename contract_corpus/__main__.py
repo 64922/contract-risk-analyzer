@@ -1,6 +1,7 @@
 """构建、冻结与复核中文合同离线语料。"""
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -64,6 +65,16 @@ def check_split(groups, documents):
 def verify(path):
     manifest = json.loads((path / "manifest.json").read_bytes())
     groups = json.loads((path / "splits.json").read_bytes())
+    variants = manifest["variants_per_synthetic_family"]
+    if (
+        manifest["offset_unit"] != "unicode_codepoint"
+        or manifest["entity_labels"] != list(ENTITY_LABELS)
+        or manifest["clause_labels"] != list(CLAUSE_LABELS)
+        or type(variants) is not int or variants < 1
+        or type(manifest["seed"]) is not int
+        or type(manifest["official_sources"]) is not bool
+    ):
+        raise ValueError("语料清单的标签、偏移单位或构建参数无效")
     expected = partition(manifest["seed"], manifest["official_sources"])
     if manifest["schema_version"] != SCHEMA_VERSION or groups != expected:
         raise ValueError("版本或来源/家族划分与冻结清单不一致")
@@ -78,6 +89,9 @@ def verify(path):
         for line in (path / "documents.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     check_split(groups, docs)
+    counts = Counter(doc["source"] for doc in docs)
+    if any(counts[source] != variants for source, group in groups.items() if group["method"] == "synthetic"):
+        raise ValueError("语料清单的家族变体数与实际样本不一致")
     for source, group in groups.items():
         if group["method"] == "official":
             source_docs = [doc for doc in docs if doc["source"] == source]
@@ -137,7 +151,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     builder = commands.add_parser("build", help="离线构建版本")
     builder.add_argument("--output", type=Path, required=True)
-    builder.add_argument("--version", default="zh-contracts-v1")
+    builder.add_argument("--version", default="zh-contracts-v2")
     builder.add_argument("--seed", type=int, default=20261214)
     builder.add_argument("--variants", type=int, default=24)
     source_mode = builder.add_mutually_exclusive_group(required=True)

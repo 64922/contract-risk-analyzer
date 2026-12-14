@@ -6,12 +6,12 @@
 
 ```powershell
 $sourceDir = "D:/contract-risk-analyzer/storage/tests/01/issue-3/sources"
-$datasetDir = "D:/contract-risk-analyzer/storage/datasets/zh-contracts-v1"
+$datasetDir = "D:/contract-risk-analyzer/storage/datasets/zh-contracts-v2"
 New-Item -ItemType Directory -Force $sourceDir | Out-Null
 curl.exe --fail --location "https://htsfwb.samr.gov.cn/View?id=8c9b5b96-d6f9-437a-b82d-7e1872ae50ab" -o "$sourceDir/sales.html"
 curl.exe --fail --location "https://htsfwb.samr.gov.cn/View?id=bbcf53a7-ef29-4191-b8c4-fae70a85f284" -o "$sourceDir/service.html"
 curl.exe --fail --location "https://htsfwb.samr.gov.cn/View?id=2340996b-882d-47a4-b74d-c30784628737" -o "$sourceDir/lease.html"
-conda run -n contract-risk python -m contract_corpus build --sources $sourceDir --output $datasetDir --version zh-contracts-v1 --seed 20261214 --variants 24
+conda run -n contract-risk python -m contract_corpus build --sources $sourceDir --output $datasetDir --version zh-contracts-v2 --seed 20261214 --variants 24
 conda run -n contract-risk python -m contract_corpus verify $datasetDir
 conda run -n contract-risk python -m pytest -p no:cacheprovider tests/test_contract_corpus.py --basetemp D:/contract-risk-analyzer/storage/tests/01/issue-3/pytest
 ```

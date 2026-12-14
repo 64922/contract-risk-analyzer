@@ -56,10 +56,9 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
       imported.update({...imported.settings,parties:next})
      }else set({...task,parties:parties.map((p,j)=>i===j?e.target.value:p)})
     }}/></label>)}
-   {!imported&&<>
-    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={cloud} onChange={()=>set({...task,cloud:!cloud})}/></label>
-    <p>{cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
-   </>}
+   <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={!imported&&cloud}
+    disabled={!!imported} onChange={()=>set({...task,cloud:!cloud})}/></label>
+   <p>{imported?'真实合同的云端分析尚未接入。':cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
    <button className="primary" disabled={imported?.pending||(!imported?.saved&&parties.some(p=>!p.trim()))} onClick={start}>
     {imported?(imported.saved?'返回工作台':imported.pending?'正在保存…':'确认并保存'):'开始模拟审查'} <ArrowRight size={18}/>
    </button>

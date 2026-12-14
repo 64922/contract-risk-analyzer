@@ -20,8 +20,39 @@ export type SavedSummary = Confirmation & {
  created_at: string
 }
 export type SavedReview = SavedSummary & {body: string}
+export type ReviewList = {total: number, recent: SavedSummary[]}
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+const object = (value: unknown): value is Record<string, unknown> =>
+ typeof value === 'object' && value !== null
+const nonempty = (value: unknown): value is string =>
+ typeof value === 'string' && value.trim().length > 0
+const identifier = (value: unknown): value is string =>
+ typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+const parties = (value: unknown): value is [string, string] =>
+ Array.isArray(value) && value.length === 2 && value.every(name=>typeof name==='string' && name.length<=60)
+
+function savedSummary(value: unknown): value is SavedSummary {
+ return object(value) && identifier(value.id) && nonempty(value.filename)
+  && (contractTypes as readonly unknown[]).includes(value.contract_type)
+  && (reviewStances as readonly unknown[]).includes(value.stance)
+  && parties(value.parties) && value.parties.every(nonempty)
+  && typeof value.created_at==='string' && Number.isFinite(Date.parse(value.created_at))
+}
+
+const savedReview = (id: string) => (value: unknown): value is SavedReview =>
+ savedSummary(value) && value.id===id && 'body' in value && nonempty(value.body)
+
+const uploadedContract = (value: unknown): value is UploadedContract =>
+ object(value) && identifier(value.id) && nonempty(value.filename)
+ && nonempty(value.body) && parties(value.suggested_parties)
+
+function reviewList(value: unknown): value is ReviewList {
+ return object(value) && typeof value.total==='number' && Number.isSafeInteger(value.total) && value.total>=0
+  && Array.isArray(value.recent) && value.recent.length===Math.min(value.total,3)
+  && value.recent.every(savedSummary)
+}
+
+async function request<T>(path: string, valid: (value: unknown)=>value is T, options?: RequestInit): Promise<T> {
  let response: Response
  try {
   response = await fetch('/api' + path, options)
@@ -29,26 +60,28 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   throw new Error('无法连接本机服务，请确认服务已启动后重试。')
  }
  if (!response.ok) {
-  const error = await response.json().catch(() => null)
-  const detail = error?.detail
-  throw new Error(detail?.message ?? '本机服务暂时无法处理请求，请重试。')
+  const error: unknown = await response.json().catch(() => null)
+  const detail = object(error)?error.detail:null
+  throw new Error(object(detail)&&nonempty(detail.message)?detail.message:'本机服务暂时无法处理请求，请重试。')
  }
- return response.json()
+ const data: unknown = await response.json().catch(() => null)
+ if(!valid(data))throw new Error('本机服务返回的合同信息格式错误，请重试。')
+ return data
 }
 
 export const uploadContract = (file: File) =>
- request<UploadedContract>('/documents', {
+ request('/documents', uploadedContract, {
   method: 'POST',
   headers: {'Content-Type': 'application/octet-stream', 'X-Contract-Filename': encodeURIComponent(file.name)},
   body: file,
  })
 
 export const saveConfirmation = (id: string, settings: Confirmation) =>
- request<SavedReview>(`/documents/${id}/confirmation`, {
+ request(`/documents/${id}/confirmation`, savedReview(id), {
   method: 'PUT',
   headers: {'Content-Type': 'application/json'},
   body: JSON.stringify(settings),
  })
 
-export const listSaved = (signal: AbortSignal) => request<SavedSummary[]>('/reviews', {signal})
-export const readReview = (id: string) => request<SavedReview>(`/reviews/${id}`)
+export const listSaved = (signal: AbortSignal) => request('/reviews', reviewList, {signal})
+export const readReview = (id: string) => request(`/reviews/${id}`, savedReview(id))
