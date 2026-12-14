@@ -8,7 +8,7 @@
 
 ```text
 $implement-spec
-按仓库分批执行规范执行 Spec #1 的第一批。仅处理本批清单，完成审查、验收、交接和本地检查点后停止。
+按仓库分批执行规范执行 Spec #1 的第二批。仅处理本批清单，完成审查、验收、交接和本地检查点后停止。
 ```
 
 若本轮中断，明确指定“继续第 N 批”，先核对集成分支、已合并提交、GitHub 状态、工作树和持久化产物。若会话在另一台机器上且缺少本地开发分支或数据，先恢复相应成果，不能从 main 重做已验收工作。
@@ -17,7 +17,7 @@ $implement-spec
 
 | 批次 | GitHub Issue | 状态 | 预定标签 | 交接 |
 | --- | --- | --- | --- | --- |
-| 1 | #2、#3、#14 | 验收通过待归档 | `checkpoint-01` | [第一批交接](#第一批交接) |
+| 1 | #2、#3、#14 | 已验收 | `checkpoint-01` | [第一批交接](#第一批交接) |
 | 2 | #5、#6、#7 | 未开始 | `checkpoint-02` | — |
 | 3 | #8、#9、#10 | 未开始 | `checkpoint-03` | — |
 | 4 | #11、#12、#13、#18 | 未开始 | `checkpoint-04` | — |
@@ -61,4 +61,8 @@ $implement-spec
 
 ### 归档状态
 
-代码仅在本地。技术验收完成，待回读本批 GitHub Issue 关闭状态并创建本地 `checkpoint-01`。第二批等待用户另行指令。
+2026 年 12 月 15 日在 GitHub 逐项留下验收记录并回读状态。[#2](https://github.com/64922/contract-risk-analyzer/issues/2#issuecomment-7705665265)、[#3](https://github.com/64922/contract-risk-analyzer/issues/3#issuecomment-7705668225)、[#14](https://github.com/64922/contract-risk-analyzer/issues/14#issuecomment-7705671693) 均为已关闭，[父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1) 仍开放。
+
+代码与检查点仅在本地。带注释的 `checkpoint-01` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-01^{commit}'` 核验。三个 Issue 工作树和审查修复工作树已确认干净、验收提交均在集成历史中，随后解除关联并移除。持久语料和隔离测试产物保留于主仓库的 `storage/`。
+
+第二批须等待用户下一次调用。届时从 `codex/integration` 核验 `checkpoint-01` 的祖先关系以及 #5、#6、#7 的 GitHub 状态，再开始。
