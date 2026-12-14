@@ -3,31 +3,66 @@ import {ArrowRight, Check, FileText, ShieldCheck} from 'lucide-react'
 import {ReactFlow,Position,Background,useReactFlow,useStore} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {Art} from './Art'
+import {contractTypes,reviewStances,type Confirmation} from './contractApi'
 import {contracts,roles,stance,analyze,numeral,type Task} from './samples'
 
-export function Confirm({task,set,start}:{task:Task,set:(t:Task)=>void,start:()=>void}){
- const {id,parties,side,cloud}=task
+type Imported = {
+ filename:string
+ body:string
+ settings:Confirmation
+ saved:boolean
+ pending:boolean
+ update:(settings:Confirmation)=>void
+}
+
+export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,start:()=>void,imported?:Imported}){
+ const selectedType=imported?.settings.contract_type
+ const id=imported?contractTypes.indexOf(imported.settings.contract_type):task.id
+ const parties=imported?.settings.parties??task.parties
+ const side=imported?reviewStances.indexOf(imported.settings.stance):task.side
+ const {cloud}=task
+ const title=imported?.filename??contracts[id][0]
+ const format=imported?'TXT':contracts[id][2]
+ const locked=imported?.saved||imported?.pending
  return <div className="setup">
   <div className="paper">
-   <small>示例原文　 /　 {contracts[id][2]}</small>
-   <h2>{contracts[id][0]}</h2>
-   {analyze(task).rows.map(([name,text],i)=><div key={i} className="mb-4"><b>第{numeral[i]}条　{name}</b><br/>{text}</div>)}
+   <small>{imported?'合同原文':'示例原文'}　 /　 {format}</small>
+   <h2>{title}</h2>
+   {imported?<div className="whitespace-pre-wrap break-words">{imported.body}</div>:
+    analyze(task).rows.map(([name,text],i)=><div key={i} className="mb-4"><b>第{numeral[i]}条　{name}</b><br/>{text}</div>)}
   </div>
   <div className="sheet confirm">
-   <div className="fileHead"><FileText/>{contracts[id][0]} · {contracts[id][2]} · 9 条</div>
-   <h2>确认审查信息</h2>
-   <p>已预填示例信息。切换类型可同步预览其他示例。</p>
-   <label className="field">合同类型<select value={id} onChange={e=>set({...task,id:+e.target.value})}>
-     {contracts.map((c,i)=><option value={i} key={i}>{c[1]}合同</option>)}
+   <div className="fileHead"><FileText/>{title} · {format}{!imported&&' · 9 条'}</div>
+   <h2>{imported?.saved?'已确认的审查信息':'确认审查信息'}</h2>
+   <p>{imported?(imported.saved?'合同已保存':'请核对合同类型、签约主体与审查立场。'):'已预填示例信息。切换类型可同步预览其他示例。'}</p>
+   <label className="field">合同类型<select disabled={locked} value={selectedType??id} onChange={e=>{
+    if(imported)imported.update({...imported.settings,contract_type:e.target.value as Confirmation['contract_type']})
+    else set({...task,id:+e.target.value})
+   }}>
+     {contracts.map((c,i)=><option value={imported?contractTypes[i]:i} key={i}>{c[1]}合同</option>)}
+     {imported&&<option value="other">其他合同</option>}
    </select></label>
    <h3>签约主体与审查立场</h3>
-   <div className="choices">{stance.map((name,i)=><button aria-pressed={side===i} key={i} onClick={()=>set({...task,side:i})}>
-    {name} {roles[id][i]??'审查'}{side===i&&<Check size={16}/>}</button>)}</div>
+   <div className="choices">{stance.map((name,i)=><button disabled={locked} aria-pressed={side===i} key={i} onClick={()=>{
+    if(imported)imported.update({...imported.settings,stance:reviewStances[i]})
+    else set({...task,side:i})
+   }}>
+    {name} {roles[id]?.[i]??'审查'}{side===i&&<Check size={16}/>}</button>)}</div>
    {parties.map((v,i)=><label className="field" key={i}>{stance[i]}
-    <input maxLength={60} value={v} onChange={e=>set({...task,parties:parties.map((p,j)=>i===j?e.target.value:p)})}/></label>)}
-   <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={cloud} onChange={()=>set({...task,cloud:!cloud})}/></label>
-   <p>{cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
-   <button className="primary" disabled={parties.some(p=>!p.trim())} onClick={start}>开始模拟审查 <ArrowRight size={18}/></button>
+    <input readOnly={locked} maxLength={60} value={v} onChange={e=>{
+     if(imported){
+      const next:[string,string]=[...imported.settings.parties]
+      next[i]=e.target.value
+      imported.update({...imported.settings,parties:next})
+     }else set({...task,parties:parties.map((p,j)=>i===j?e.target.value:p)})
+    }}/></label>)}
+   {!imported&&<>
+    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={cloud} onChange={()=>set({...task,cloud:!cloud})}/></label>
+    <p>{cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
+   </>}
+   <button className="primary" disabled={imported?.pending||(!imported?.saved&&parties.some(p=>!p.trim()))} onClick={start}>
+    {imported?(imported.saved?'返回工作台':imported.pending?'正在保存…':'确认并保存'):'开始模拟审查'} <ArrowRight size={18}/>
+   </button>
   </div>
  </div>
 }

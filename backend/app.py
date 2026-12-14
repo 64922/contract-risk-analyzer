@@ -1,0 +1,62 @@
+from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from backend.database import connect
+from backend.documents import document_router
+
+
+def create_app(database: Path, web_root: Path | None = None) -> FastAPI:
+    engine = connect(database)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    app = FastAPI(lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.middleware("http")
+    async def local_requests(request: Request, call_next):
+        if request.url.path.startswith("/api/"):
+            origin = request.headers.get("origin")
+            if origin and origin != f"{request.url.scheme}://{request.headers.get('host')}":
+                return JSONResponse({"detail": "请从本机工作台打开。"}, status_code=403)
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        return await call_next(request)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, _error: RequestValidationError):
+        return JSONResponse({"detail": {
+            "message": "合同信息不完整或格式错误，请检查后重试。",
+            "trace_id": str(uuid4()),
+            "retryable": True,
+        }}, status_code=422)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(_request: Request, error: SQLAlchemyError):
+        trace_id = str(uuid4())
+        logging.getLogger(__name__).error("本地数据库请求失败 %s %s", trace_id, type(error).__name__)
+        return JSONResponse({"detail": {
+            "message": "无法访问本机合同记录，请稍后重试。",
+            "trace_id": trace_id,
+            "retryable": True,
+        }}, status_code=503)
+
+    app.include_router(document_router(engine))
+    if web_root is not None:
+        app.mount("/", StaticFiles(directory=web_root, html=True), name="desktop")
+    return app
