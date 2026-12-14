@@ -1,5 +1,9 @@
 ## Agent skills
 
+### 分批开发入口
+
+用户对 Spec #1 采用六轮 `$implement-spec`。每次只执行指定的一批，即使更多 Issue 解除阻塞也不得越批。开始前依次读取[执行规范](docs/implementation/execution-policy.md)、[批次与依赖](docs/implementation/batch-plan.md)、[进度与交接](docs/implementation/progress.md)，再核对 GitHub 和本地 Git。每批独立审查、验收和交接后停止。此项目约定限定技能默认的全量执行范围。
+
 ### Issue tracker
 
 Issues live in this repo's GitHub Issues, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
