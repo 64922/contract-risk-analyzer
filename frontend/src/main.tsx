@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import * as Dialog from '@radix-ui/react-dialog'
 import {motion, MotionConfig} from 'motion/react'
@@ -8,6 +8,7 @@ import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
 import {Confirm,Scan} from './Flow'
+import {listSaved,readReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type SavedSummary,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
 import {Lab} from './Lab'
@@ -19,6 +20,7 @@ const nav = [['工作台',LayoutDashboard],['合同档案',FolderOpen],['知识�
 const pages=['home','archive','library','lab','settings','confirm','scan','reader','edit','report']
 const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
 type Detail = {title:string,body:string,tag?:string}
+type Imported = {document:UploadedContract|SavedReview,settings:Confirmation,saved:boolean}
 
 function Home(){
  const mode='C'
@@ -29,8 +31,25 @@ function Home(){
  const next=useRef(4)
  const [task,set]=useState(tasks[0])
  const [selected,select]=useState(0)
- const go=(v:string)=>{location.replace('#'+v);setPage(v);window.scrollTo(0,0)}
+ const [imported,setImported]=useState<Imported|null>(null)
+ const [savedReviews,setSavedReviews]=useState<SavedSummary[]>([])
+ const [pending,setPending]=useState(false)
+ const busy=useRef(false)
+ const pageRef=useRef(page)
+ const offlinePreview=location.protocol==='file:'
+ const go=(v:string)=>{pageRef.current=v;location.replace('#'+v);setPage(v);window.scrollTo(0,0)}
+ useEffect(()=>{
+  if(offlinePreview||page!=='home')return
+  const controller=new AbortController()
+  listSaved(controller.signal).then(reviews=>{
+   if(!controller.signal.aborted)setSavedReviews(reviews)
+  }).catch(()=>{
+   if(!controller.signal.aborted)setSavedReviews([])
+  })
+  return ()=>controller.abort()
+ },[page,offlinePreview])
  function open(t:Task,again=false){
+  setImported(null)
   set(again?{...t,cloud,decisions:[0,0,0]}:t)
   select(0)
   go(again?'confirm':'reader')
@@ -48,12 +67,50 @@ function Home(){
  const [detail,show]=useState<Detail|null>(null)
  const [drag,setDrag]=useState(false)
  const input=useRef<HTMLInputElement>(null)
+ async function runImport(title:string,action:()=>Promise<void>){
+  if(busy.current)return
+  busy.current=true
+  setPending(true)
+  try{
+   await action()
+  }catch(error){
+   show({title,tag:'本机合同',body:error instanceof Error?error.message:'请重试。'})
+  }finally{
+   busy.current=false
+   setPending(false)
+  }
+ }
  function pick(files:FileList|null){
-  const f=files?.[0]
-  if(!f)return
-  if(files.length!==1||!f.size||!/[.](pdf|docx|txt)$/i.test(f.name)){
-   show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
-  }else show({title:f.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
+  const file=files?.[0]
+  if(!file||busy.current)return
+  if(offlinePreview){
+   if(files.length!==1||!file.size||!/[.](pdf|docx|txt)$/i.test(file.name)){
+    show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
+   }else show({title:file.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
+   return
+  }
+  if(files.length!==1||!file.size||!/\.txt$/i.test(file.name)){
+   show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的 TXT 合同。'})
+   return
+  }
+  void runImport('无法选择合同',async()=>{
+   const document=await uploadContract(file)
+   if(pageRef.current!=='home')return
+   setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral'}})
+   go('confirm')
+  })
+ }
+ function showSaved(document:SavedReview){
+  setImported({document,settings:document,saved:true})
+  go('confirm')
+ }
+ function confirmImported(){
+  if(!imported)return
+  if(imported.saved){go('home');return}
+  void runImport('无法保存合同',async()=>{
+   const document=await saveConfirmation(imported.document.id,imported.settings)
+   if(pageRef.current==='confirm')showSaved(document)
+  })
  }
  return <div className={'app C desktop '+(collapsed?'compact':'')}>
   <nav>
@@ -65,9 +122,12 @@ function Home(){
   <main className={page==='reader'?'wide':''}>
    <header className="flex items-center justify-between">
     <div className="flex items-center gap-3"><button aria-label="切换导航" onClick={()=>collapse(!collapsed)}><PanelLeft size={18}/></button><button onClick={()=>go('home')}>契衡</button> / <b>{titles[pages.indexOf(page)]}</b></div>
-    <div className="flex items-center gap-2"><LockKeyhole size={14}/>本机原型　·　示例数据　 |　模型未连接</div>
+    <div className="flex items-center gap-2"><LockKeyhole size={14}/>{offlinePreview?'本机原型　·　示例数据　 |　模型未连接':'本机工作台　·　模型未连接'}</div>
    </header>
-   {page==='confirm'&&<Confirm task={task} set={set} start={()=>go('scan')}/>}
+   {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
+    ...imported.document,settings:imported.settings,saved:imported.saved,pending,
+    update:settings=>setImported({...imported,settings}),
+   }:undefined}/>}
    {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
    {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
@@ -85,12 +145,12 @@ function Home(){
      <h1>{drag?'松开以选择合同':'今天，审查哪份合同？'}</h1>
      <p>识别关键条款，定位风险原文，生成修改建议。</p>
      <div className="actions flex items-center gap-4 flex-wrap">
-      <button className="primary" onClick={()=>input.current?.click()}><Upload size={18}/> 上传合同</button>
-      <span>或拖拽文件至此<br/>文本型 PDF、DOCX、TXT</span>
+      <button className="primary" disabled={pending} onClick={()=>input.current?.click()}><Upload size={18}/> {pending?'正在读取合同…':'上传合同'}</button>
+      <span>或拖拽文件至此<br/>{offlinePreview?'文本型 PDF、DOCX、TXT':'中文 TXT'}</span>
      </div>
     </div>
    </motion.section>
-   <input hidden type="file" ref={input} accept=".txt,.pdf,.docx" onChange={e=>{pick(e.target.files);e.target.value=''}}/>
+   <input hidden type="file" ref={input} accept={offlinePreview?'.txt,.pdf,.docx':'.txt'} onChange={e=>{pick(e.target.files);e.target.value=''}}/>
    <div className="samples">
     <b>体验示例</b>
     {contracts.map(([title,type,,Icon],i)=><button key={title} onClick={()=>open(create(i,0),true)}>
@@ -100,7 +160,7 @@ function Home(){
     <aside>
      <h2>审查概览</h2>
      {['审查记录','待处理风险','高风险合同'].map((name,i)=><div className="stat" key={name}>
-       <span>{name}</span><strong>{[tasks.length,data.reduce((sum,r)=>sum+r.pending,0),data.filter(r=>r.level==='高').length][i]}</strong>
+       <span>{name}</span><strong>{[tasks.length+savedReviews.length,data.reduce((sum,r)=>sum+r.pending,0),data.filter(r=>r.level==='高').length][i]}</strong>
      </div>)}
     </aside>
     <article>
@@ -110,7 +170,16 @@ function Home(){
         <option value="">全部风险</option>{['高','中','低'].map(r=><option key={r} value={r}>{r}风险</option>)}
        </select><ChevronDown size={14} className="absolute right-2 top-3 pointer-events-none"/></label>
      </div>
-     {tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{
+     {!filter&&savedReviews.map(row=><button className="row" disabled={pending} key={row.id}
+      aria-label={row.filename+' TXT 已保存'}
+      onClick={()=>void runImport('无法读取合同',async()=>{
+       const document=await readReview(row.id)
+       if(pageRef.current==='home')showSaved(document)
+      })}>
+        <FileText size={19}/><b>{row.filename}</b><em>TXT</em><span>未审查</span>
+        <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>查看正文<ChevronRight size={16}/>
+       </button>)}
+     {tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,filter?3:3-savedReviews.length).map(t=>{
        const [title,,format]=contracts[t.id]
        const {level,pending}=analyze(t)
        return <button className="row" key={t.key} onClick={()=>open(t)}>

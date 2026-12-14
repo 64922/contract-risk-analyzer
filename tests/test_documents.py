@@ -1,0 +1,68 @@
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
+
+from backend.app import create_app
+from backend.database import migrate
+
+
+BODY = "设备买卖合同\r\n甲方：测试采购方\r\n乙方：测试供货方\r\n第一条 设备交付后十日内验收。"
+
+
+def upload(client, name, data):
+    return client.post(
+        "/api/documents",
+        headers={"X-Contract-Filename": quote(name), "Content-Type": "application/octet-stream"},
+        content=data,
+    )
+
+
+def test_txt_is_previewed_confirmed_and_read_after_restart(tmp_path):
+    db = tmp_path / "contract.sqlite3"
+    migrate(db)
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
+        response = upload(client, "测试合同.TXT", BODY.encode("utf-8-sig"))
+        assert response.status_code == 201
+        document = response.json()
+        assert document["body"] == BODY
+        assert document["filename"] == "测试合同.TXT"
+        assert document["suggested_parties"] == ["测试采购方", "测试供货方"]
+        assert client.get("/api/reviews").json() == []
+        settings = {"contract_type": "service", "parties": ["测试委托方", "测试服务方"], "stance": "party_a"}
+        url = f'/api/documents/{document["id"]}/confirmation'
+        response = client.put(url, json=settings)
+        assert response.status_code == 200
+        confirmation = response.json()
+        assert client.put(url, json=settings).json() == confirmation
+
+    migrate(db)
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as restarted:
+        summary = restarted.get("/api/reviews").json()
+        assert [row["id"] for row in summary] == [confirmation["id"]]
+        assert "body" not in summary[0]
+        restored = restarted.get(f'/api/reviews/{confirmation["id"]}').json()
+        assert restored["body"] == BODY
+        assert all(restored[key] == value for key, value in settings.items())
+
+
+def test_invalid_uploads_never_create_reviews(tmp_path):
+    db = tmp_path / "contract.sqlite3"
+    migrate(db)
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
+        for name, body, status in (
+            (".txt", BODY.encode(), 415),
+            ("../不安全.txt", BODY.encode(), 415),
+            ("测试合同.pdf", BODY.encode(), 415),
+            ("测试合同.txt", b"", 422),
+            ("测试合同.txt", "%PDF-1.7 伪装正文".encode(), 422),
+            ("测试合同.txt", "合同\x01正文".encode(), 422),
+            ("测试合同.txt", b" " * (1024 * 1024 + 1), 413),
+        ):
+            response = upload(client, name, body)
+            assert response.status_code == status
+            details = response.json()["detail"]
+            assert details["message"] and details["retryable"] and details["trace_id"]
+        assert client.get("/api/reviews").json() == []
+        response = upload(client, "测试合同.txt", BODY.encode("gb18030"))
+        assert response.status_code == 201
+        assert response.json()["body"] == BODY
