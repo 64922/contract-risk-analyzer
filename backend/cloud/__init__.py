@@ -120,8 +120,18 @@ class CloudClient:
         pricing = self._pricing
         if not isinstance(pricing, VerifiedPricing) or not pricing.is_current():
             return CloudResult("unknown_pricing")
+        reserve = asyncio.create_task(asyncio.to_thread(self._budget.reserve, pricing.cost(_MAX_INPUT, _MAX_OUTPUT)))
         try:
-            reservation = await asyncio.to_thread(self._budget.reserve, pricing.cost(_MAX_INPUT, _MAX_OUTPUT))
+            reservation = await asyncio.shield(reserve)
+        except asyncio.CancelledError:
+            # 线程可能已经写入预留；完成本地清理后再退出，且此时尚未调用传输层。
+            cleanup = asyncio.create_task(self._release_unsent(reserve))
+            while not cleanup.done():
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    continue
+            raise asyncio.CancelledError from None
         except (OSError, sqlite3.Error):
             return CloudResult("budget_unavailable")
         if reservation is None:
@@ -165,6 +175,14 @@ class CloudClient:
         if content is None:
             return CloudResult("invalid_response")
         return CloudResult("ok", content)
+
+    async def _release_unsent(self, reserve: asyncio.Task[int | None]) -> None:
+        try:
+            reservation = await reserve
+        except (OSError, sqlite3.Error):
+            return
+        if reservation is not None:
+            await self._settle(reservation, 0)
 
     async def _settle(self, reservation: int, cost: int) -> bool:
         try:

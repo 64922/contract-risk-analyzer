@@ -77,3 +77,19 @@ def test_verification_rejects_semantically_invalid_data_even_with_updated_digest
     manifest["files"]["documents.jsonl"] = hashlib.sha256(documents_path.read_bytes()).hexdigest()
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     assert message in run("verify", output, success=False).stderr
+
+
+@pytest.mark.parametrize(("field", "invalid"), [
+    ("offset_unit", "utf8_byte"),
+    ("entity_labels", []),
+    ("clause_labels", ["PAYMENT"]),
+    ("variants_per_synthetic_family", 4),
+])
+def test_verify_rejects_incorrect_manifest_metadata(tmp_path, field, invalid):
+    output = tmp_path / "dataset"
+    run("build", "--output", output, "--synthetic-only", "--variants", 2)
+    path = output / "manifest.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data[field] = invalid
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert "清单" in run("verify", output, success=False).stderr

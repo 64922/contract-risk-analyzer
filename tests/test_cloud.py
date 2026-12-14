@@ -20,7 +20,7 @@ def test_disabled_ignores_credentials_without_sending(tmp_path, monkeypatch):
 
     result = asyncio.run(
         CloudClient(tmp_path, transport=httpx.MockTransport(forbidden_send)).complete(
-            Operation.REVIEW, ("甲方应支付货款。",), SensitiveValues()
+            Operation.REVIEW, ("甲方应支付货款。",), SensitiveValues(empty_categories_verified=True)
         )
     )
     assert result.status == "disabled"
@@ -35,7 +35,7 @@ def test_missing_key_stops_before_transport(tmp_path, monkeypatch):
 
     result = asyncio.run(
         CloudClient(tmp_path, enabled=True, transport=httpx.MockTransport(forbidden_send)).complete(
-            Operation.REVIEW, ("甲方应支付货款。",), SensitiveValues()
+            Operation.REVIEW, ("甲方应支付货款。",), SensitiveValues(empty_categories_verified=True)
         )
     )
     assert result.status == "missing_key"
@@ -85,7 +85,7 @@ def test_unrecognized_or_unbounded_fragments_do_not_send(tmp_path, monkeypatch, 
     configure(monkeypatch)
     sent = []
     result = asyncio.run(
-        client_for(tmp_path, collect(sent)).complete(Operation.REVIEW, fragments, SensitiveValues())
+        client_for(tmp_path, collect(sent)).complete(Operation.REVIEW, fragments, SensitiveValues(empty_categories_verified=True))
     )
     assert result.status == "unsafe_fragments"
     assert sent == []
@@ -142,7 +142,7 @@ def test_missing_or_outdated_price_blocks_requests(tmp_path, monkeypatch):
             client = CloudClient(
                 tmp_path, enabled=True, pricing=pricing, transport=httpx.MockTransport(collect(sent))
             )
-            result = await client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues())
+            result = await client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
             assert result.status == "unknown_pricing"
 
     asyncio.run(run())
@@ -161,7 +161,7 @@ def test_project_budget_is_shared_by_concurrent_callers_and_survives_reopen(tmp_
         start.wait(timeout=5)
         operation = list(Operation)[index % len(Operation)]
         client = client_for(tmp_path, unknown_usage)
-        return asyncio.run(client.complete(operation, SAFE_FRAGMENT, SensitiveValues())).status
+        return asyncio.run(client.complete(operation, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))).status
 
     with ThreadPoolExecutor(max_workers=workers) as executor:
         outcomes = list(executor.map(submit, range(workers)))
@@ -170,7 +170,7 @@ def test_project_budget_is_shared_by_concurrent_callers_and_survives_reopen(tmp_
 
     sent = []
     reopened = asyncio.run(
-        client_for(tmp_path, collect(sent)).complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues())
+        client_for(tmp_path, collect(sent)).complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
     )
     assert reopened.status == "budget_exhausted"
     assert sent == []
@@ -183,7 +183,7 @@ def test_valid_usage_frees_unused_reservations(tmp_path, monkeypatch):
     async def run():
         for _ in range(12):
             client = client_for(tmp_path, collect(sent))
-            result = await client.complete(Operation.DEMO, SAFE_FRAGMENT, SensitiveValues())
+            result = await client.complete(Operation.DEMO, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
             assert result.status == "ok"
 
     asyncio.run(run())
@@ -218,7 +218,7 @@ def test_ambiguous_requests_keep_reservation_and_do_not_retry(tmp_path, monkeypa
         for _ in range(9):
             entered.clear()
             client = client_for(tmp_path, ambiguous, timeout=0.05)
-            call = client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues())
+            call = client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
             if outcome == "cancel":
                 task = asyncio.create_task(call)
                 await entered.wait()
@@ -238,7 +238,7 @@ def test_ambiguous_requests_keep_reservation_and_do_not_retry(tmp_path, monkeypa
                 assert result.content is None
 
         client = client_for(tmp_path, ambiguous)
-        exhausted = await client.complete(Operation.AUGMENT, SAFE_FRAGMENT, SensitiveValues())
+        exhausted = await client.complete(Operation.AUGMENT, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
         assert exhausted.status == "budget_exhausted"
 
     asyncio.run(run())
@@ -259,21 +259,85 @@ def test_only_one_connection_retry_and_no_charge_when_neither_attempt_sent(tmp_p
     async def run():
         for _ in range(12):
             client = client_for(tmp_path, pre_send_error)
-            result = await client.complete(Operation.DEMO, SAFE_FRAGMENT, SensitiveValues())
+            result = await client.complete(Operation.DEMO, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
             assert result.status == "request_failed"
 
     asyncio.run(run())
     assert attempts == 24
 
 
-
 def test_labeled_sensitive_value_cannot_pass_as_contract_vocabulary(tmp_path, monkeypatch):
     configure(monkeypatch)
     sent = []
     result = asyncio.run(client_for(tmp_path, collect(sent)).complete(
-        Operation.REVIEW, ("联系人：支付。甲方应交付货物。",), SensitiveValues()
+        Operation.REVIEW, ("联系人：支付。甲方应交付货物。",), SensitiveValues(empty_categories_verified=True)
     ))
     assert result.status == "ok"
     [request] = sent
     payload = json.loads(request.content)
     assert json.loads(payload["messages"][1]["content"]) == ["联系人:【联系人】。甲方应交付货物。"]
+
+
+@pytest.mark.parametrize("fragment", [
+    "甲方名称：协商，乙方应付款。",
+    "服务方：保密，应支付服务费。",
+    "甲方名称为按时服务公司。甲方应交付货物。",
+])
+def test_unclassified_identity_fields_never_reach_transport(tmp_path, monkeypatch, fragment):
+    configure(monkeypatch)
+    sent = []
+    result = asyncio.run(client_for(tmp_path, collect(sent)).complete(
+        Operation.REVIEW, (fragment,), SensitiveValues(empty_categories_verified=True),
+    ))
+    assert result.status == "unsafe_fragments"
+    assert sent == []
+
+
+def test_unverified_empty_identifiers_never_reach_transport(tmp_path, monkeypatch):
+    configure(monkeypatch)
+    sent = []
+    result = asyncio.run(client_for(tmp_path, collect(sent)).complete(
+        Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(),
+    ))
+    assert result.status == "unsafe_fragments"
+    assert sent == []
+
+
+def test_cancelled_before_send_releases_its_reservation(tmp_path, monkeypatch):
+    configure(monkeypatch)
+    sent = []
+
+    async def run():
+        from threading import Event
+        from backend.cloud.budget import Budget
+
+        started = asyncio.Event()
+        allow_reserve = Event()
+        original = Budget.reserve
+        loop = asyncio.get_running_loop()
+
+        def blocked_reserve(budget, amount):
+            loop.call_soon_threadsafe(started.set)
+            assert allow_reserve.wait(3)
+            return original(budget, amount)
+
+        async def ambiguous(request):
+            sent.append(request)
+            return httpx.Response(200, json={})
+
+        client = client_for(tmp_path, ambiguous)
+        with monkeypatch.context() as patch:
+            patch.setattr(Budget, "reserve", blocked_reserve)
+            call = asyncio.create_task(client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True)))
+            await asyncio.wait_for(started.wait(), 3)
+            call.cancel()
+            loop.call_soon(allow_reserve.set)
+            with pytest.raises(asyncio.CancelledError):
+                await call
+
+        for _ in range(9):
+            result = await client.complete(Operation.REVIEW, SAFE_FRAGMENT, SensitiveValues(empty_categories_verified=True))
+            assert result.status == "invalid_response"
+
+    asyncio.run(run())
+    assert len(sent) == 9

@@ -71,7 +71,7 @@ CHECKED_LINES = {
     "samr-sales-2023": {
         54: ("PAYMENT", "PERFORMANCE"), 55: ("PAYMENT",), 63: ("PERFORMANCE",),
         69: ("ACCEPTANCE",), 87: ("BREACH", "TERMINATION"), 88: ("BREACH", "TERMINATION"),
-        96: ("PAYMENT", "TERMINATION"), 99: ("DISPUTE",), 100: ("DISPUTE",),
+        96: ("PAYMENT", "BREACH", "TERMINATION"), 99: ("DISPUTE",), 100: ("DISPUTE",),
     },
     "samr-service-2023": {
         54: ("PAYMENT",), 63: ("TERMINATION",), 67: ("PAYMENT",), 71: ("PERFORMANCE",),

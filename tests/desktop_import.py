@@ -60,7 +60,11 @@ def run(storage: Path):
             page = browser.new_page()
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.route("**/api/reviews", lambda route: route.fulfill(json={"total": "错误", "recent": []}), times=1)
             page.goto(url)
+            expect(page.get_by_role("alert")).to_contain_text("合同信息格式错误")
+            page.get_by_role("button", name="重试", exact=True).click()
+            expect(page.get_by_text("暂无本机审查记录")).to_be_visible()
             for name, content in (("无效.exe", b"x"), (filename, b""), (filename, b"%PDF-1.7")):
                 page.locator('input[type="file"]').set_input_files({
                     "name": name, "mimeType": "application/octet-stream", "buffer": content,
@@ -69,6 +73,9 @@ def run(storage: Path):
                 page.get_by_role("button", name="返回工作台").click()
             page.locator('input[type="file"]').set_input_files(storage / filename)
             expect(page.get_by_role("heading", name="确认审查信息")).to_be_visible()
+            cloud = page.get_by_role("checkbox", name="云端增强分析")
+            expect(cloud).to_be_disabled()
+            expect(cloud).not_to_be_checked()
             expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
             page.get_by_label("合同类型").select_option("service")
             page.get_by_label("甲方", exact=True).fill("确认后的主体")
@@ -88,6 +95,25 @@ def run(storage: Path):
             page.get_by_role("button", name=f"{filename} TXT 已保存").click()
             expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
             expect(page.get_by_label("甲方", exact=True)).to_have_value("确认后的主体")
+
+            page.get_by_role("button", name="返回工作台").click()
+            page.locator('input[type="file"]').set_input_files({
+                "name": "延迟保存测试.txt", "mimeType": "application/octet-stream", "buffer": BODY.encode(),
+            })
+            pending = []
+            page.route("**/confirmation", pending.append)
+            with page.expect_request("**/confirmation"):
+                page.get_by_role("button", name="确认并保存").click()
+            page.locator("nav").get_by_role("button", name="工作台").click()
+            page.get_by_role("button", name="买卖合同", exact=True).click()
+            expect(page.get_by_role("button", name="开始模拟审查")).to_be_visible()
+
+            with page.expect_response("**/confirmation") as completed:
+                pending[0].continue_()
+            assert completed.value.ok
+            completed.value.finished()
+            page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            expect(page.get_by_role("button", name="开始模拟审查")).to_be_visible()
         browser.close()
 
 
@@ -100,4 +126,4 @@ if __name__ == "__main__":
     args.test_root.mkdir(parents=True, exist_ok=True)
     storage = Path(mkdtemp(prefix="desktop-", dir=args.test_root))
     run(storage)
-    print(f"TXT 桌面导入、重选、保存与重启读取通过，产物目录：{storage}")
+    print(f"TXT 桌面导入、列表重试、保存、重启读取与延迟响应回归通过，产物目录：{storage}")

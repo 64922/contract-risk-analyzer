@@ -8,7 +8,7 @@ import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
 import {Confirm,Scan} from './Flow'
-import {listSaved,readReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type SavedSummary,type UploadedContract} from './contractApi'
+import {listSaved,readReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
 import {Lab} from './Lab'
@@ -21,6 +21,7 @@ const pages=['home','archive','library','lab','settings','confirm','scan','reade
 const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
 type Detail = {title:string,body:string,tag?:string}
 type Imported = {document:UploadedContract|SavedReview,settings:Confirmation,saved:boolean}
+type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'error',message:string}
 
 function Home(){
  const mode='C'
@@ -32,22 +33,32 @@ function Home(){
  const [task,set]=useState(tasks[0])
  const [selected,select]=useState(0)
  const [imported,setImported]=useState<Imported|null>(null)
- const [savedReviews,setSavedReviews]=useState<SavedSummary[]>([])
+ const [savedList,setSavedList]=useState<SavedList>({status:'loading'})
+ const [listAttempt,setListAttempt]=useState(0)
  const [pending,setPending]=useState(false)
- const busy=useRef(false)
- const pageRef=useRef(page)
+ const activeImport=useRef<symbol|null>(null)
  const offlinePreview=location.protocol==='file:'
- const go=(v:string)=>{pageRef.current=v;location.replace('#'+v);setPage(v);window.scrollTo(0,0)}
+ const savedReviews=savedList.status==='ready'?savedList.data.recent:[]
+ const go=(v:string)=>{
+  activeImport.current=null
+  setPending(false)
+  location.replace('#'+v)
+  setPage(v)
+  window.scrollTo(0,0)
+ }
  useEffect(()=>{
   if(offlinePreview||page!=='home')return
   const controller=new AbortController()
-  listSaved(controller.signal).then(reviews=>{
-   if(!controller.signal.aborted)setSavedReviews(reviews)
-  }).catch(()=>{
-   if(!controller.signal.aborted)setSavedReviews([])
+  setSavedList({status:'loading'})
+  listSaved(controller.signal).then(data=>{
+   if(!controller.signal.aborted)setSavedList({status:'ready',data})
+  }).catch(error=>{
+   if(!controller.signal.aborted)setSavedList({
+    status:'error',message:error instanceof Error?error.message:'无法读取审查记录，请重试。',
+   })
   })
   return ()=>controller.abort()
- },[page,offlinePreview])
+ },[page,offlinePreview,listAttempt])
  function open(t:Task,again=false){
   setImported(null)
   set(again?{...t,cloud,decisions:[0,0,0]}:t)
@@ -67,22 +78,26 @@ function Home(){
  const [detail,show]=useState<Detail|null>(null)
  const [drag,setDrag]=useState(false)
  const input=useRef<HTMLInputElement>(null)
- async function runImport(title:string,action:()=>Promise<void>){
-  if(busy.current)return
-  busy.current=true
+ async function runImport(title:string,action:(current:()=>boolean)=>Promise<void>){
+  if(activeImport.current)return
+  const request=Symbol()
+  const current=()=>activeImport.current===request
+  activeImport.current=request
   setPending(true)
   try{
-   await action()
+   await action(current)
   }catch(error){
-   show({title,tag:'本机合同',body:error instanceof Error?error.message:'请重试。'})
+   if(current())show({title,tag:'本机合同',body:error instanceof Error?error.message:'请重试。'})
   }finally{
-   busy.current=false
-   setPending(false)
+   if(current()){
+    activeImport.current=null
+    setPending(false)
+   }
   }
  }
  function pick(files:FileList|null){
   const file=files?.[0]
-  if(!file||busy.current)return
+  if(!file||activeImport.current)return
   if(offlinePreview){
    if(files.length!==1||!file.size||!/[.](pdf|docx|txt)$/i.test(file.name)){
     show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
@@ -93,9 +108,9 @@ function Home(){
    show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的 TXT 合同。'})
    return
   }
-  void runImport('无法选择合同',async()=>{
+  void runImport('无法选择合同',async current=>{
    const document=await uploadContract(file)
-   if(pageRef.current!=='home')return
+   if(!current())return
    setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral'}})
    go('confirm')
   })
@@ -107,9 +122,9 @@ function Home(){
  function confirmImported(){
   if(!imported)return
   if(imported.saved){go('home');return}
-  void runImport('无法保存合同',async()=>{
+  void runImport('无法保存合同',async current=>{
    const document=await saveConfirmation(imported.document.id,imported.settings)
-   if(pageRef.current==='confirm')showSaved(document)
+   if(current())showSaved(document)
   })
  }
  return <div className={'app C desktop '+(collapsed?'compact':'')}>
@@ -159,8 +174,12 @@ function Home(){
    <div className="lower">
     <aside>
      <h2>审查概览</h2>
-     {['审查记录','待处理风险','高风险合同'].map((name,i)=><div className="stat" key={name}>
-       <span>{name}</span><strong>{[tasks.length+savedReviews.length,data.reduce((sum,r)=>sum+r.pending,0),data.filter(r=>r.level==='高').length][i]}</strong>
+     {[
+      [offlinePreview?'审查记录':'本机已保存',offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:'—'],
+      [offlinePreview?'待处理风险':'示例待处理风险',data.reduce((sum,r)=>sum+r.pending,0)],
+      [offlinePreview?'高风险合同':'示例高风险合同',data.filter(r=>r.level==='高').length],
+     ].map(([name,value])=><div className="stat" key={name}>
+       <span>{name}</span><strong>{value}</strong>
      </div>)}
     </aside>
     <article>
@@ -170,11 +189,15 @@ function Home(){
         <option value="">全部风险</option>{['高','中','低'].map(r=><option key={r} value={r}>{r}风险</option>)}
        </select><ChevronDown size={14} className="absolute right-2 top-3 pointer-events-none"/></label>
      </div>
+     {!offlinePreview&&savedList.status==='loading'&&<p role="status">正在读取本机审查记录…</p>}
+     {!offlinePreview&&savedList.status==='error'&&<p role="alert">{savedList.message}
+      <button onClick={()=>setListAttempt(value=>value+1)}>重试</button>
+     </p>}
      {!filter&&savedReviews.map(row=><button className="row" disabled={pending} key={row.id}
       aria-label={row.filename+' TXT 已保存'}
-      onClick={()=>void runImport('无法读取合同',async()=>{
+      onClick={()=>void runImport('无法读取合同',async current=>{
        const document=await readReview(row.id)
-       if(pageRef.current==='home')showSaved(document)
+       if(current())showSaved(document)
       })}>
         <FileText size={19}/><b>{row.filename}</b><em>TXT</em><span>未审查</span>
         <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>查看正文<ChevronRight size={16}/>
@@ -183,10 +206,11 @@ function Home(){
        const [title,,format]=contracts[t.id]
        const {level,pending}=analyze(t)
        return <button className="row" key={t.key} onClick={()=>open(t)}>
-        <FileText size={19}/><b>{title}</b><em>{format}</em><span>{stance[t.side]} · 待处理 {pending}</span>
+        <FileText size={19}/><b>{title}</b><em>{format}</em><span>{offlinePreview?stance[t.side]:'示例 · '+stance[t.side]} · 待处理 {pending}</span>
         <mark data-level={level}>{level}风险</mark><time>{t.date}</time>继续审查<ChevronRight size={16}/>
        </button>})}
-     {!data.some(t=>!filter||t.level===filter)&&<p>暂无匹配的审查记录</p>}
+     {(!offlinePreview&&savedList.status==='ready'&&!filter&&!savedReviews.length)&&<p>暂无本机审查记录</p>}
+     {!!filter&&!data.some(t=>t.level===filter)&&<p>{offlinePreview?'暂无匹配的审查记录':'暂无匹配的示例审查记录'}</p>}
     </article>
    </div>
    </>}

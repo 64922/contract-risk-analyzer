@@ -27,7 +27,7 @@ def test_txt_is_previewed_confirmed_and_read_after_restart(tmp_path):
         assert document["body"] == BODY
         assert document["filename"] == "测试合同.TXT"
         assert document["suggested_parties"] == ["测试采购方", "测试供货方"]
-        assert client.get("/api/reviews").json() == []
+        assert client.get("/api/reviews").json() == {"total": 0, "recent": []}
         settings = {"contract_type": "service", "parties": ["测试委托方", "测试服务方"], "stance": "party_a"}
         url = f'/api/documents/{document["id"]}/confirmation'
         response = client.put(url, json=settings)
@@ -37,7 +37,9 @@ def test_txt_is_previewed_confirmed_and_read_after_restart(tmp_path):
 
     migrate(db)
     with TestClient(create_app(db), base_url="http://127.0.0.1") as restarted:
-        summary = restarted.get("/api/reviews").json()
+        payload = restarted.get("/api/reviews").json()
+        assert payload["total"] == 1
+        summary = payload["recent"]
         assert [row["id"] for row in summary] == [confirmation["id"]]
         assert "body" not in summary[0]
         restored = restarted.get(f'/api/reviews/{confirmation["id"]}').json()
@@ -62,7 +64,35 @@ def test_invalid_uploads_never_create_reviews(tmp_path):
             assert response.status_code == status
             details = response.json()["detail"]
             assert details["message"] and details["retryable"] and details["trace_id"]
-        assert client.get("/api/reviews").json() == []
+        assert client.get("/api/reviews").json() == {"total": 0, "recent": []}
         response = upload(client, "测试合同.txt", BODY.encode("gb18030"))
         assert response.status_code == 201
         assert response.json()["body"] == BODY
+
+
+def test_unconfirmed_upload_is_discarded_at_restart(tmp_path):
+    db = tmp_path / "contract.sqlite3"
+    migrate(db)
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
+        document_id = upload(client, "草稿.txt", BODY.encode()).json()["id"]
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as restarted:
+        response = restarted.put(f"/api/documents/{document_id}/confirmation", json={
+            "contract_type": "sale", "parties": ["测试采购方", "测试供货方"], "stance": "neutral",
+        })
+        assert response.status_code == 404
+        assert "重新上传" in response.json()["detail"]["message"]
+
+
+def test_review_total_is_independent_of_recent_limit(tmp_path):
+    db = tmp_path / "contract.sqlite3"
+    migrate(db)
+    with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
+        for index in range(5):
+            document_id = upload(client, f"测试合同{index}.txt", BODY.encode()).json()["id"]
+            response = client.put(f"/api/documents/{document_id}/confirmation", json={
+                "contract_type": "sale", "parties": ["测试采购方", "测试供货方"], "stance": "neutral",
+            })
+            assert response.status_code == 200
+        summary = client.get("/api/reviews").json()
+        assert summary["total"] == 5
+        assert len(summary["recent"]) == 3

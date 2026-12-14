@@ -11,6 +11,7 @@ class SensitiveValues:
     contacts: tuple[str, ...] = field(default=(), repr=False)
     banking: tuple[str, ...] = field(default=(), repr=False)
     other: tuple[str, ...] = field(default=(), repr=False)
+    empty_categories_verified: bool = False
 
 
 # 有限的合同词汇用于验证剩余内容。遇到新语义时扩展经审查的词汇，避免放行任意汉字。
@@ -30,10 +31,16 @@ _WORDS = """
 _SAFE = re.compile("|".join(sorted(map(re.escape, _WORDS), key=len, reverse=True)) + r"|[，。；：、！？,.!?:;()%]")
 _NUMBERS = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 _LABELED = (
-    (re.compile(r"(?:甲方|乙方|买方|卖方|出租方|承租方|公司名称):([^,。;!?]+)"), "【主体】"),
-    (re.compile(r"(?:联系人|姓名|电话|手机号|手机|邮箱|电子邮件|地址):([^,。;!?]+)"), "【联系人】"),
-    (re.compile(r"(?:开户银行|开户行|银行账户|账户|账号|户名|收款人):([^,。;!?]+)"), "【银行信息】"),
-    (re.compile(r"(?:证件号|身份证|统一社会信用代码):([^,。;!?]+)"), "【敏感信息】"),
+    (re.compile(r"(?<![^,。;!?])(?:甲方|乙方|买方|卖方|出租方|承租方|公司名称):([^,。;!?]+)"), "【主体】"),
+    (re.compile(r"(?<![^,。;!?])(?:联系人|姓名|电话|手机号|手机|邮箱|电子邮件|地址):([^,。;!?]+)"), "【联系人】"),
+    (re.compile(r"(?<![^,。;!?])(?:开户银行|开户行|银行账户|账户|账号|户名|收款人):([^,。;!?]+)"), "【银行信息】"),
+    (re.compile(r"(?<![^,。;!?])(?:证件号|身份证|统一社会信用代码|项目):([^,。;!?]+)"), "【敏感信息】"),
+)
+_IDENTITY_ASSIGNMENT = re.compile(
+    r"(?:名称|姓名|联系人|联系电话|电话|手机号|手机|邮箱|电子邮件|地址|开户银行|开户行|"
+    r"银行账户|账户|账号|户名|收款人|证件号|身份证|统一社会信用代码)"
+    r"(?:为|是|系)"
+    r"|(?<![^,。;!?])(?:甲方|乙方|买方|卖方|出租方|承租方|服务方)(?:为|是|系)"
 )
 _MAX_FRAGMENT = 400
 _MAX_TOTAL = 600
@@ -61,6 +68,8 @@ def redact(fragments: tuple[str, ...], sensitive: SensitiveValues) -> list[str] 
     )
     if any(not isinstance(values, tuple) or len(values) > 32 for values, _ in groups):
         return None
+    if sensitive.empty_categories_verified is not True and any(not values for values, _ in groups):
+        return None
     replacements = []
     for values, marker in groups:
         for value in values:
@@ -81,10 +90,17 @@ def redact(fragments: tuple[str, ...], sensitive: SensitiveValues) -> list[str] 
 
         # 合并重叠的识别结果，以免替换较短别名时留下另一敏感值的尾部。
         covered = [""] * len(text)
+        field_delimiters = set()
         for pattern, marker in _LABELED:
             for match in pattern.finditer(text):
                 start, end = match.span(1)
+                field_delimiters.add(start - 1)
                 covered[start:end] = [marker] * (end - start)
+        if _IDENTITY_ASSIGNMENT.search(text):
+            return None
+        if any(char == ":" and index not in field_delimiters and not covered[index]
+               for index, char in enumerate(text)):
+            return None
         for value, marker in replacements:
             start = text.find(value)
             while start != -1:

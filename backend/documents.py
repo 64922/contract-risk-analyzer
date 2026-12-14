@@ -1,13 +1,16 @@
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import re
+from threading import Lock
+from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,8 @@ from backend.models import Document, Review
 
 
 MAX_BYTES = 1024 * 1024
+MAX_DRAFTS = 16
+DRAFT_TTL_SECONDS = 30 * 60
 PartyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 
 
@@ -79,6 +84,13 @@ async def parse_txt(request: Request) -> TextUpload:
 
 def document_router(engine: Engine) -> APIRouter:
     router = APIRouter(prefix="/api")
+    # 草稿只保留在当前进程内，确认后才持久化原件与正文。
+    drafts: OrderedDict[str, tuple[float, TextUpload]] = OrderedDict()
+    draft_lock = Lock()
+
+    def expire_drafts(now: float):
+        while drafts and next(iter(drafts.values()))[0] <= now:
+            drafts.popitem(last=False)
 
     def session():
         with Session(engine) as db:
@@ -87,23 +99,38 @@ def document_router(engine: Engine) -> APIRouter:
     Database = Annotated[Session, Depends(session)]
 
     @router.post("/documents", status_code=201)
-    def upload(file: Annotated[TextUpload, Depends(parse_txt)], db: Database):
+    def upload(file: Annotated[TextUpload, Depends(parse_txt)]):
         filename, body = file.filename, file.body
         document_id = str(uuid4())
         suggested = []
         for label in ("甲方", "乙方"):
             match = re.search(rf"^{label}[：:][ \t]*([^\r\n]{{1,60}})", body, re.MULTILINE)
             suggested.append(match[1].strip() if match else "")
-        db.add(Document(id=document_id, filename=filename, original=file.original, body=body))
-        db.commit()
+        with draft_lock:
+            now = monotonic()
+            expire_drafts(now)
+            if len(drafts) >= MAX_DRAFTS:
+                drafts.popitem(last=False)
+            drafts[document_id] = (now + DRAFT_TTL_SECONDS, file)
         return {"id": document_id, "filename": filename, "body": body, "suggested_parties": suggested}
 
     @router.put("/documents/{document_id}/confirmation")
     def confirm(document_id: UUID, settings: Confirmation, db: Database):
         key = str(document_id)
-        document = db.get(Document, key)
-        if document is None:
-            raise failure(404, "合同已不可用，请返回工作台重新上传。")
+        with draft_lock:
+            expire_drafts(monotonic())
+            entry = drafts.get(key)
+        if entry is None:
+            document = db.get(Document, key)
+            review = db.get(Review, key)
+            if document is None or review is None:
+                raise failure(404, "合同草稿已不可用，请返回工作台重新上传。")
+            return review_summary(review, document.filename) | {"body": document.body}
+
+        _, draft = entry
+        db.execute(insert(Document).values(
+            id=key, filename=draft.filename, original=draft.original, body=draft.body,
+        ).on_conflict_do_nothing(index_elements=[Document.id]))
         # 首次确认使用稳定标识，重复请求保留已提交的审查配置。
         db.execute(insert(Review).values(
             id=key,
@@ -115,18 +142,24 @@ def document_router(engine: Engine) -> APIRouter:
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         ).on_conflict_do_nothing(index_elements=[Review.id]))
         db.commit()
+        with draft_lock:
+            drafts.pop(key, None)
+        document = db.get(Document, key)
         review = db.get(Review, key)
         return review_summary(review, document.filename) | {"body": document.body}
 
     @router.get("/reviews")
     def list_reviews(db: Database):
         reviews = db.execute(
-            select(Review, Document.filename)
+            select(Review, Document.filename, func.count().over())
             .join(Document)
             .order_by(Review.created_at.desc(), Review.id.desc())
             .limit(3)
-        )
-        return [review_summary(review, filename) for review, filename in reviews]
+        ).all()
+        return {
+            "total": reviews[0][2] if reviews else 0,
+            "recent": [review_summary(review, filename) for review, filename, _ in reviews],
+        }
 
     @router.get("/reviews/{review_id}")
     def read_review(review_id: UUID, db: Database):

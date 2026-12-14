@@ -16,7 +16,7 @@ $contractStorage = [IO.Path]::GetFullPath((Join-Path (Get-Location) 'storage'))
 python -m backend --storage-root $contractStorage
 ```
 
-打开 [本机工作台](http://127.0.0.1:8765/)。服务只监听 IPv4 回环地址。启动时 Alembic 自动将 SQLite 数据库升级到当前版本，原文件、正文和确认记录保存在 `storage/runtime/contracts.sqlite3`。重启时沿用同一个存储根目录。使用 Git 工作树时，将参数指向主仓库的 `storage` 绝对路径。
+打开 [本机工作台](http://127.0.0.1:8765/)。服务只监听 IPv4 回环地址。启动时 Alembic 自动将 SQLite 数据库升级到当前版本，上传草稿仅在服务进程内暂存，超时、超出暂存上限或重启后需要重新上传。确认后，原文件、正文和确认记录保存在 `storage/runtime/contracts.sqlite3`。重启时沿用同一个存储根目录。使用 Git 工作树时，将参数指向主仓库的 `storage` 绝对路径。
 
 上传支持 UTF-8（可含 BOM）和 GB18030 的中文 TXT，单份最多 1 MiB。可在工作台选择或拖放文件。缺少签约主体时可在确认页补录。此链路无需模型或云端密钥。
 
