@@ -1,0 +1,137 @@
+import {useRef,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import * as Dialog from '@radix-ui/react-dialog'
+import {motion, MotionConfig} from 'motion/react'
+import {PanelLeft, LayoutDashboard, FolderOpen, Library, FlaskConical, Settings2, Upload, ArrowUpRight, FileText, ChevronRight, LockKeyhole, X, ChevronDown, Check} from 'lucide-react'
+import {Art} from './Art'
+import './style.css'
+
+import {contracts,create,analyze,stance,type Task} from './samples'
+import {Confirm,Scan} from './Flow'
+import {Reader} from './Reader'
+import {Report} from './Report'
+import {Lab} from './Lab'
+import {LibraryPage,Archive,Settings} from './Tools'
+import './review.css'
+import './desktop.css'
+
+const nav = [['工作台',LayoutDashboard],['合同档案',FolderOpen],['知识库',Library],['实验中心',FlaskConical],['设置',Settings2]] as const
+const pages=['home','archive','library','lab','settings','confirm','scan','reader','edit','report']
+const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
+type Detail = {title:string,body:string,tag?:string}
+
+function Home(){
+ const mode='C'
+ const [page,setPage]=useState(pages.includes(location.hash.slice(1))?location.hash.slice(1):'home')
+ const [collapsed,collapse]=useState(false)
+ const [cloud,setCloud]=useState(true)
+ const [tasks,save]=useState(()=>[0,1,2].map(i=>create(i,3-i)))
+ const next=useRef(4)
+ const [task,set]=useState(tasks[0])
+ const [selected,select]=useState(0)
+ const go=(v:string)=>{location.replace('#'+v);setPage(v);window.scrollTo(0,0)}
+ function open(t:Task,again=false){
+  set(again?{...t,cloud,decisions:[0,0,0]}:t)
+  select(0)
+  go(again?'confirm':'reader')
+ }
+ function finish(enhanced:boolean){
+  const t={...task,key:next.current++,date:new Date().toLocaleString('zh-CN',{hour12:false}),cloud:enhanced}
+  save([t,...tasks]);set(t);go('reader')
+ }
+ function decide(i:number,v:number){
+  const t={...task,decisions:task.decisions.map((d,j)=>i===j?v:d)}
+  set(t);save(tasks.map(old=>old.key===t.key?t:old))
+ }
+ const data=tasks.map(analyze)
+ const [filter,setFilter]=useState('')
+ const [detail,show]=useState<Detail|null>(null)
+ const [drag,setDrag]=useState(false)
+ const input=useRef<HTMLInputElement>(null)
+ function pick(files:FileList|null){
+  const f=files?.[0]
+  if(!f)return
+  if(files.length!==1||!f.size||!/[.](pdf|docx|txt)$/i.test(f.name)){
+   show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
+  }else show({title:f.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
+ }
+ return <div className={'app C desktop '+(collapsed?'compact':'')}>
+  <nav>
+   <div className="brand"><svg width="38" height="38" viewBox="0 0 40 40" aria-label="契衡"><rect width="40" height="40" rx="12" fill="#604be6"/><path d="M26 27A11 11 0 1 1 30 17M15 20h10m-5-5v10m4 0 8 7" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round"/></svg><strong>契衡</strong></div>
+   {nav.map(([name,Icon],i)=><button key={name} title={name} aria-label={name} aria-current={i===(pages.indexOf(page)>4?0:pages.indexOf(page))?'page':undefined}
+     onClick={()=>go(pages[i])}>
+     <Icon size={18}/><span>{name}</span></button>)}
+  </nav>
+  <main className={page==='reader'?'wide':''}>
+   <header className="flex items-center justify-between">
+    <div className="flex items-center gap-3"><button aria-label="切换导航" onClick={()=>collapse(!collapsed)}><PanelLeft size={18}/></button><button onClick={()=>go('home')}>契衡</button> / <b>{titles[pages.indexOf(page)]}</b></div>
+    <div className="flex items-center gap-2"><LockKeyhole size={14}/>本机原型　·　示例数据　 |　模型未连接</div>
+   </header>
+   {page==='confirm'&&<Confirm task={task} set={set} start={()=>go('scan')}/>}
+   {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
+   {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'}/>}
+   {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
+   {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open}/>}
+   {page==='library'&&<LibraryPage/>}
+   {page==='lab'&&<Lab/>}
+   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={tasks.length} manage={()=>go('archive')}/>}
+   {page==='home'&&<>
+   <motion.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
+    onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
+    onDrop={e=>{e.preventDefault();setDrag(false);pick(e.dataTransfer.files)}}>
+    <Art mode={mode}/>
+    <div className="relative">
+     <small>AI 合同助手</small>
+     <h1>{drag?'松开以选择合同':'今天，审查哪份合同？'}</h1>
+     <p>识别关键条款，定位风险原文，生成修改建议。</p>
+     <div className="actions flex items-center gap-4 flex-wrap">
+      <button className="primary" onClick={()=>input.current?.click()}><Upload size={18}/> 上传合同</button>
+      <span>或拖拽文件至此<br/>文本型 PDF、DOCX、TXT</span>
+     </div>
+    </div>
+   </motion.section>
+   <input hidden type="file" ref={input} accept=".txt,.pdf,.docx" onChange={e=>{pick(e.target.files);e.target.value=''}}/>
+   <div className="samples">
+    <b>体验示例</b>
+    {contracts.map(([title,type,,Icon],i)=><button key={title} onClick={()=>open(create(i,0),true)}>
+     <Icon size={19}/>{type}合同 <ArrowUpRight size={15}/></button>)}
+   </div>
+   <div className="lower">
+    <aside>
+     <h2>审查概览</h2>
+     {['审查记录','待处理风险','高风险合同'].map((name,i)=><div className="stat" key={name}>
+       <span>{name}</span><strong>{[tasks.length,data.reduce((sum,r)=>sum+r.pending,0),data.filter(r=>r.level==='高').length][i]}</strong>
+     </div>)}
+    </aside>
+    <article>
+     <div className="flex items-center justify-between">
+       <h2>最近审查</h2>
+       <label className="relative"><select aria-label="风险等级" value={filter} onChange={e=>setFilter(e.target.value)}>
+        <option value="">全部风险</option>{['高','中','低'].map(r=><option key={r} value={r}>{r}风险</option>)}
+       </select><ChevronDown size={14} className="absolute right-2 top-3 pointer-events-none"/></label>
+     </div>
+     {tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{
+       const [title,,format]=contracts[t.id]
+       const {level,pending}=analyze(t)
+       return <button className="row" key={t.key} onClick={()=>open(t)}>
+        <FileText size={19}/><b>{title}</b><em>{format}</em><span>{stance[t.side]} · 待处理 {pending}</span>
+        <mark data-level={level}>{level}风险</mark><time>{t.date}</time>继续审查<ChevronRight size={16}/>
+       </button>})}
+     {!data.some(t=>!filter||t.level===filter)&&<p>暂无匹配的审查记录</p>}
+    </article>
+   </div>
+   </>}
+  </main>
+  <Dialog.Root open={!!detail} onOpenChange={v=>{if(!v)show(null)}}>
+    <Dialog.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-sm"/>
+    <Dialog.Content className="modal fixed left-1/2 top-1/2 -translate-1/2">
+      <Dialog.Close aria-label="关闭" className="absolute right-3 top-3 p-3"><X size={18}/></Dialog.Close>
+      <small>{detail?.tag??'首页原型'}</small>
+      <Dialog.Title>{detail?.title}</Dialog.Title>
+      <Dialog.Description>{detail?.body}</Dialog.Description>
+      <Dialog.Close className="primary"><Check size={17}/>返回工作台</Dialog.Close>
+    </Dialog.Content>
+  </Dialog.Root>
+ </div>
+}
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><Home/></MotionConfig>)

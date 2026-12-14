@@ -1,0 +1,41 @@
+.app.B{
+ --bg:#0a121f;--panel:#101d2e;--line:#23384b;--ink:#ecf6ff;--dim:#a0b5ca;
+ --accent:#5ae1e8;--contrast:#072330;--soft:#163849;--radius:10px;padding-left:190px
+}
+.app.C{
+ --bg:#f4f5fc;--panel:white;--line:#e7e8f4;--ink:#22243e;--dim:#616681;
+ --accent:#5a45da;--soft:#ebeaff;--radius:18px;padding-left:82px
+}
+:is(.B,.C) nav{position:fixed;inset:0 auto 0 0;height:100vh;width:190px;flex-direction:column;align-items:stretch;padding:24px 18px;border-right:1px solid var(--line)}
+:is(.B,.C) .brand{margin:0 auto 40px}
+:is(.B,.C) nav button:last-child{margin:auto 0 0}
+.C nav{width:82px;padding:24px 12px}
+.C nav button span,.C .brand strong{display:none}
+.C .brand{background:var(--accent);color:white;padding:10px;border-radius:14px}
+.C nav button{justify-content:center;border-radius:14px;padding:0;height:52px}
+.C nav button svg{width:21px;height:21px}
+.scan .B .hero,.B .hero{background:radial-gradient(ellipse at 80% 50%,#14405a,transparent 56%),linear-gradient(#26455c40 1px,transparent 1px),linear-gradient(90deg,#26455c40 1px,transparent 1px),#101e30;background-size:auto,26px 26px,26px 26px,auto}
+.B .sweep{animation:spinRadar 7s linear infinite}
+@keyframes spinRadar{to{transform:rotate(360deg)}}
+.B .lower{grid-template-columns:minmax(0,1fr) 26%}
+.B aside{order:2;display:block;padding:19px 24px}
+.B aside h2{display:block}
+.B .stat{display:grid;grid-template-columns:1fr auto;gap:4px;border:none;padding-top:12px}
+.B .stat strong{font:22px monospace;color:var(--accent)}
+.B .meter{display:flex;gap:3px;grid-column:1/-1}
+.meter i{flex:1;height:4px;background:var(--line)}
+.meter i.lit{background:var(--accent)}
+.B mark{color:#4de1bb}
+.B [data-level="高"]{color:#ff878a}
+.B [data-level="中"]{color:#ffbe62}
+:is(.B,.C) article,.B aside,.C .stat{border-radius:var(--radius);background:var(--panel);border:1px solid var(--line);padding:18px 24px}
+:is(.B,.C) .row:last-child{border:none}
+.C .hero{background:radial-gradient(ellipse at 95% 110%,#aedeff,transparent 58%),linear-gradient(110deg,#edecff,#d2cdff)}
+.C .art{filter:drop-shadow(0 18px 17px #654fb43d)}
+.C .primary{border-radius:13px;box-shadow:0 6px 15px #5140bf38}
+.C aside{border:none;gap:16px;padding:0}
+.C .stat{justify-content:space-between;flex-direction:row-reverse}
+.C .stat strong{color:var(--accent)}
+.C .stat:last-child strong{color:#c24158}
+.C article,.C .stat,.C .samples button{box-shadow:0 5px 16px #43417506}
+@media(min-width:961px) and (max-width:1200px){.B .row span,.B em{display:none}.B mark{margin-left:auto}.B time{width:auto}}
