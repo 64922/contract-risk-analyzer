@@ -18,7 +18,7 @@ $implement-spec
 | 批次 | GitHub Issue | 状态 | 预定标签 | 交接 |
 | --- | --- | --- | --- | --- |
 | 1 | #2、#3、#14 | 已验收 | `checkpoint-01` | [第一批交接](#第一批交接) |
-| 2 | #5、#6、#7 | 验收通过待归档 | `checkpoint-02` | [第二批交接](#第二批交接) |
+| 2 | #5、#6、#7 | 已验收 | `checkpoint-02` | [第二批交接](#第二批交接) |
 | 3 | #8、#9、#10 | 未开始 | `checkpoint-03` | — |
 | 4 | #11、#12、#13、#18 | 未开始 | `checkpoint-04` | — |
 | 5 | #4、#15、#16、#17、#20 | 未开始 | `checkpoint-05` | — |
@@ -94,4 +94,8 @@ $implement-spec
 
 ### 归档状态
 
-技术验收已通过。GitHub 关闭结果和本地检查点在归档完成后回填。第三批仅在用户下一次调用后开始。
+2026 年 12 月 15 日已逐项留言并回读状态。[#5](https://github.com/64922/contract-risk-analyzer/issues/5#issuecomment-7722986577)、[#6](https://github.com/64922/contract-risk-analyzer/issues/6#issuecomment-7722988112) 和 [#7](https://github.com/64922/contract-risk-analyzer/issues/7#issuecomment-7722989951) 均已关闭，[父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1) 仍开放。代码和检查点仅在本地。
+
+三个任务工作树与审查工作树的提交均已核对在集成历史中，工作树干净并已解除关联和移除。测试产物保留在主仓库的 `storage/`。带注释的 `checkpoint-02` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-02^{commit}'` 核验。
+
+第三批仅在用户下一次调用后开始。届时先核对第一批语料版本、隔离结果和 `checkpoint-02` 的祖先关系，再按批次计划串行分配 GPU。
