@@ -8,7 +8,7 @@ import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
 import {Confirm,Scan} from './Flow'
-import {listSaved,readReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
+import {listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
 import {Lab} from './Lab'
@@ -20,7 +20,7 @@ const nav = [['工作台',LayoutDashboard],['合同档案',FolderOpen],['知识�
 const pages=['home','archive','library','lab','settings','confirm','scan','reader','edit','report']
 const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
 type Detail = {title:string,body:string,tag?:string}
-type Imported = {document:UploadedContract|SavedReview,settings:Confirmation,saved:boolean}
+type Imported = {document:UploadedContract|SavedReview,settings:Confirmation,saved:boolean,rerunId?:string,returnPage?:'home'|'archive'}
 type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'error',message:string}
 
 function Home(){
@@ -38,7 +38,10 @@ function Home(){
  const [pending,setPending]=useState(false)
  const activeImport=useRef<symbol|null>(null)
  const offlinePreview=location.protocol==='file:'
+ const [filter,setFilter]=useState('')
  const savedReviews=savedList.status==='ready'?savedList.data.recent:[]
+ const riskKeys:Record<string,string>={高:'high',中:'medium',低:'low'}
+ const recent=savedReviews.filter(row=>!filter||row.risk_level===riskKeys[filter])
  const go=(v:string)=>{
   activeImport.current=null
   setPending(false)
@@ -47,7 +50,7 @@ function Home(){
   window.scrollTo(0,0)
  }
  useEffect(()=>{
-  if(offlinePreview||page!=='home')return
+  if(offlinePreview||(page!=='home'&&page!=='settings'))return
   const controller=new AbortController()
   setSavedList({status:'loading'})
   listSaved(controller.signal).then(data=>{
@@ -74,7 +77,6 @@ function Home(){
   set(t);save(tasks.map(old=>old.key===t.key?t:old))
  }
  const data=tasks.map(analyze)
- const [filter,setFilter]=useState('')
  const [detail,show]=useState<Detail|null>(null)
  const [drag,setDrag]=useState(false)
  const input=useRef<HTMLInputElement>(null)
@@ -115,16 +117,27 @@ function Home(){
    go('confirm')
   })
  }
- function showSaved(document:SavedReview){
-  setImported({document,settings:document,saved:true})
+ function showSaved(document:SavedReview,returnPage:'home'|'archive'='home'){
+  setImported({document,settings:document,saved:true,returnPage})
   go('confirm')
+ }
+ function openSaved(id:string,again:boolean,returnPage:'home'|'archive'){
+  void runImport('无法读取合同',async current=>{
+   const document=await readReview(id)
+   if(!current())return
+   if(again){
+    setImported({document,settings:document,saved:false,rerunId:crypto.randomUUID(),returnPage})
+    go('confirm')
+   }else showSaved(document,returnPage)
+  })
  }
  function confirmImported(){
   if(!imported)return
-  if(imported.saved){go('home');return}
+  if(imported.saved){go(imported.returnPage??'home');return}
   void runImport('无法保存合同',async current=>{
-   const document=await saveConfirmation(imported.document.id,imported.settings)
-   if(current())showSaved(document)
+   const {document,settings,rerunId,returnPage}=imported
+   const saved=rerunId?await rerunReview(document.id,rerunId,settings):await saveConfirmation(document.id,settings)
+   if(current())showSaved(saved,returnPage)
   })
  }
  return <div className={'app C desktop '+(collapsed?'compact':'')}>
@@ -141,15 +154,16 @@ function Home(){
    </header>
    {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
     ...imported.document,settings:imported.settings,saved:imported.saved,pending,
+    returnLabel:imported.returnPage==='archive'?'返回合同档案':undefined,
     update:settings=>setImported({...imported,settings}),
    }:undefined}/>}
    {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
    {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
-   {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open}/>}
+   {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
    {page==='lab'&&<Lab/>}
-   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={tasks.length} manage={()=>go('archive')}/>}
+   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:null} offlinePreview={offlinePreview} manage={()=>go('archive')}/>}
    {page==='home'&&<>
    <motion.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
     onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
@@ -176,8 +190,8 @@ function Home(){
      <h2>审查概览</h2>
      {[
       [offlinePreview?'审查记录':'本机已保存',offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:'—'],
-      [offlinePreview?'待处理风险':'示例待处理风险',data.reduce((sum,r)=>sum+r.pending,0)],
-      [offlinePreview?'高风险合同':'示例高风险合同',data.filter(r=>r.level==='高').length],
+      ['待处理风险',offlinePreview?data.reduce((sum,r)=>sum+r.pending,0):'未就绪'],
+      ['高风险合同',offlinePreview?data.filter(r=>r.level==='高').length:'未就绪'],
      ].map(([name,value])=><div className="stat" key={name}>
        <span>{name}</span><strong>{value}</strong>
      </div>)}
@@ -193,24 +207,24 @@ function Home(){
      {!offlinePreview&&savedList.status==='error'&&<p role="alert">{savedList.message}
       <button onClick={()=>setListAttempt(value=>value+1)}>重试</button>
      </p>}
-     {!filter&&savedReviews.map(row=><button className="row" disabled={pending} key={row.id}
-      aria-label={row.filename+' TXT 已保存'}
-      onClick={()=>void runImport('无法读取合同',async current=>{
-       const document=await readReview(row.id)
-       if(current())showSaved(document)
-      })}>
-        <FileText size={19}/><b>{row.filename}</b><em>TXT</em><span>未审查</span>
-        <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>查看正文<ChevronRight size={16}/>
-       </button>)}
-     {tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,filter?3:3-savedReviews.length).map(t=>{
+     {recent.map(row=>{
+      const format=row.filename.split('.').at(-1)?.toUpperCase()
+      return <button className="row" disabled={pending} key={row.id}
+       aria-label={row.filename+' '+format+' 已保存'} onClick={()=>openSaved(row.id,false,'home')}>
+         <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_level?'已审查':'风险未就绪'}</span>
+         <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>查看正文<ChevronRight size={16}/>
+        </button>
+     })}
+     {offlinePreview&&tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{
        const [title,,format]=contracts[t.id]
        const {level,pending}=analyze(t)
        return <button className="row" key={t.key} onClick={()=>open(t)}>
-        <FileText size={19}/><b>{title}</b><em>{format}</em><span>{offlinePreview?stance[t.side]:'示例 · '+stance[t.side]} · 待处理 {pending}</span>
+        <FileText size={19}/><b>{title}</b><em>{format}</em><span>{stance[t.side]} · 待处理 {pending}</span>
         <mark data-level={level}>{level}风险</mark><time>{t.date}</time>继续审查<ChevronRight size={16}/>
        </button>})}
      {(!offlinePreview&&savedList.status==='ready'&&!filter&&!savedReviews.length)&&<p>暂无本机审查记录</p>}
-     {!!filter&&!data.some(t=>t.level===filter)&&<p>{offlinePreview?'暂无匹配的审查记录':'暂无匹配的示例审查记录'}</p>}
+     {!!filter&&(offlinePreview?!data.some(t=>t.level===filter):
+      savedList.status==='ready'&&!recent.length)&&<p>暂无匹配的审查记录</p>}
     </article>
    </div>
    </>}

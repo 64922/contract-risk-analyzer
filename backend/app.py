@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from backend.archive import archive_router
 from backend.database import connect
 from backend.documents import document_router
 
@@ -57,6 +58,7 @@ def create_app(database: Path, web_root: Path | None = None) -> FastAPI:
         }}, status_code=503)
 
     app.include_router(document_router(engine))
+    app.include_router(archive_router(engine))
     if web_root is not None:
         app.mount("/", StaticFiles(directory=web_root, html=True), name="desktop")
     return app

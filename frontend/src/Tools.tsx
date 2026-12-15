@@ -1,6 +1,7 @@
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
 import {Search, Trash2, BookOpen, Cpu, ExternalLink} from 'lucide-react'
 import {analyze,amounts,stance,contracts,type Task} from './samples'
+import {contractTypes,reviewStances,listArchive,deleteReview,type SavedSummary} from './contractApi'
 
 const knowledge=[
  ['审查规则','买卖','PAY-001 · 回款周期','核对付款期限和起算条件。示例中收款方等待 180 日，需确认是否影响资金安排。','付款 回款 账期 资金'],
@@ -47,36 +48,101 @@ export function LibraryPage(){
  </div>
 }
 
-export function Archive({tasks,remove,open}:{tasks:Task[],remove:(i:number)=>void,open:(t:Task,again:boolean)=>void}){
+type ArchiveSource={
+ busy:boolean,
+ open:(id:string,again:boolean)=>void,
+}
+const sortOptions=['time','score','pending'] as const
+const riskOptions=[
+ ['high','高风险'],['medium','中风险'],['low','低风险'],
+] as const
+
+export function Archive({tasks,remove,open,local}:{
+ tasks:Task[],remove:(i:number)=>void,open:(t:Task,again:boolean)=>void,local?:ArchiveSource,
+}){
  const [q,set]=useState('')
  const [risk,filter]=useState('')
  const [kind,choose]=useState('')
- const [pending,confirm]=useState(-1)
+ const [pending,confirm]=useState<string|null>(null)
  const [sort,order]=useState(0)
- const items=tasks.filter(t=>contracts[t.id][0].includes(q.trim())&&contracts[t.id][1].includes(kind)&&analyze(t).level.includes(risk))
- items.sort((a,b)=>sort===0?b.key-a.key:sort===1?analyze(b).score-analyze(a).score:analyze(b).pending-analyze(a).pending)
- return <div className="tools"><h2>合同档案　<small>{items.length} 份记录</small></h2>
+ const [records,load]=useState<SavedSummary[]>([])
+ const [loading,setLoading]=useState(!!local)
+ const [readError,setReadError]=useState('')
+ const [deleteError,setDeleteError]=useState('')
+ const [deleting,setDeleting]=useState(false)
+ const [attempt,retry]=useState(0)
+ const live=!!local
+ useEffect(()=>{
+  if(!live)return
+  const controller=new AbortController()
+  setLoading(true)
+  setReadError('')
+  listArchive({name:q,contract_type:kind,risk,sort:sortOptions[sort]},controller.signal)
+   .then(rows=>{if(!controller.signal.aborted)load(rows)})
+   .catch(error=>{if(!controller.signal.aborted)setReadError(error instanceof Error?error.message:'无法读取档案。')})
+   .finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+  return ()=>controller.abort()
+ },[live,q,risk,kind,sort,attempt])
+ async function removeRow(key:string){
+  if(!live){
+   remove(Number(key))
+   confirm(null)
+   return
+  }
+  setDeleting(true)
+  setDeleteError('')
+  try{
+   await deleteReview(key)
+   load(rows=>rows.filter(row=>row.id!==key))
+   confirm(null)
+   retry(value=>value+1)
+  }catch(error){
+   setDeleteError(error instanceof Error?error.message:'无法删除记录，请重试。')
+  }finally{
+   setDeleting(false)
+  }
+ }
+ const demoRisk=riskOptions.find(([value])=>value===risk)?.[1].charAt(0)??''
+ const demoItems=local?[]:tasks.filter(t=>contracts[t.id][0].includes(q.trim())&&
+  (!kind||contractTypes[t.id]===kind)&&analyze(t).level.includes(demoRisk))
+ demoItems.sort((a,b)=>sort===0?b.key-a.key:sort===1?analyze(b).score-analyze(a).score:analyze(b).pending-analyze(a).pending)
+ const items=local?(loading||readError?[]:records.map(row=>({
+  key:row.id,title:row.filename,format:row.filename.split('.').at(-1)?.toUpperCase(),
+  amount:'未就绪',side:stance[reviewStances.indexOf(row.stance)],
+  date:new Date(row.created_at).toLocaleString('zh-CN',{hour12:false}),
+  level:row.risk_level?riskOptions.find(([value])=>value===row.risk_level)?.[1].charAt(0):undefined,
+  total:null,done:null,open:(again:boolean)=>local.open(row.id,again),
+ }))):demoItems.map(t=>{
+  const {level,findings,pending:todo}=analyze(t)
+  return {
+   key:String(t.key),title:contracts[t.id][0],format:contracts[t.id][2],
+   amount:amounts[t.id],side:stance[t.side],date:t.date,level,total:findings.length,
+   done:findings.length-todo,open:(again:boolean)=>open(t,again),
+  }
+ })
+ const busy=deleting||local?.busy
+ return <div className="tools"><h2>合同档案　<small>{local&&(loading||readError)?'—':items.length} 份记录</small></h2>
   <div className="sheet">
   <div className="bar"><input placeholder="搜索合同名称" aria-label="合同名称" value={q} onChange={e=>set(e.target.value)}/>
-   <select aria-label="合同类型" onChange={e=>choose(e.target.value)}><option value="">全部类型</option>{contracts.map(c=><option key={c[1]}>{c[1]}</option>)}</select>
-   <select aria-label="风险筛选" onChange={e=>filter(e.target.value)}><option value="">全部风险</option>{['高','中','低'].map(n=><option key={n} value={n}>{n}风险</option>)}</select>
+   <select aria-label="合同类型" onChange={e=>choose(e.target.value)}><option value="">全部类型</option>{contracts.map((c,i)=><option value={contractTypes[i]} key={c[1]}>{c[1]}</option>)}{local&&<option value="other">其他</option>}</select>
+   <select aria-label="风险筛选" onChange={e=>filter(e.target.value)}><option value="">全部风险</option>{riskOptions.map(([value,label])=><option key={value} value={value}>{label}</option>)}{local&&<option value="unavailable">风险未就绪</option>}</select>
    <select aria-label="排序" onChange={e=>order(e.target.selectedIndex)}><option>最新审查</option><option>风险指数优先</option><option>待处理优先</option></select></div>
+  {loading&&<p role="status">正在读取本机审查记录…</p>}
+  {readError&&<p role="alert">{readError} <button onClick={()=>retry(value=>value+1)}>重试</button></p>}
+  {deleteError&&<p role="alert">{deleteError}</p>}
   <table><thead><tr>{['合同名称','金额 / 元','立场','风险','已处理','审查时间','操作'].map(n=><th key={n}>{n}</th>)}</tr></thead>
-  <tbody>{items.map(t=>{
-   const {id,key}=t
-   const {level,findings,pending:todo}=analyze(t)
-   return <tr key={key}>
-    <td><button className="link" onClick={()=>open(t,false)}>{contracts[id][0]}</button><em>{contracts[id][2]}</em>　#{key}</td>
-    <td>{amounts[id]}</td><td>{stance[t.side]}</td>
-    <td><mark data-level={level}>{level} · {findings.length} 项</mark></td>
-    <td>{findings.length-todo}/{findings.length}<progress max={findings.length} value={findings.length-todo}/></td><td>{t.date}</td>
-    <td><div className="bar">{pending===key?<><button onClick={()=>confirm(-1)}>取消</button><button onClick={()=>{remove(key);confirm(-1)}}>确认移除示例</button></>:<>
-    <button onClick={()=>open(t,true)}>重新审查</button><button aria-label={'删除'+contracts[id][0]} onClick={()=>confirm(key)}><Trash2 size={17}/></button></>}</div></td></tr>})}</tbody></table>
-  {!items.length&&<p>未找到合同。刷新页面可恢复全部示例。</p>}</div>
+  <tbody>{items.map(row=><tr key={row.key}>
+    <td><button className="link" disabled={busy} onClick={()=>row.open(false)}>{row.title}</button><em>{row.format}</em>　#{local?row.key.slice(0,8):row.key}</td>
+    <td>{row.amount}</td><td>{row.side}</td>
+    <td><mark data-level={row.level}>{row.level?(row.total===null?row.level+'风险':row.level+' · '+row.total+' 项'):'未就绪'}</mark></td>
+    <td>{row.done===null?'未就绪':<>{row.done}/{row.total}<progress max={row.total??undefined} value={row.done}/></>}</td><td>{row.date}</td>
+    <td><div className="bar">{pending===row.key?<><button disabled={busy} onClick={()=>{confirm(null);setDeleteError('')}}>取消</button><button disabled={busy} onClick={()=>void removeRow(row.key)}>{deleting?'正在删除…':local?'确认删除':'确认移除示例'}</button></>:<>
+    <button disabled={busy} onClick={()=>row.open(true)}>重新审查</button><button disabled={busy} aria-label={'删除'+row.title} onClick={()=>{confirm(row.key);setDeleteError('')}}><Trash2 size={17}/></button></>}</div></td></tr>)}</tbody></table>
+  {!loading&&!readError&&!items.length&&<p>{local?(q.trim()||risk||kind?'未找到匹配的合同。':'暂无本机审查记录。'):'未找到合同。刷新页面可恢复全部示例。'}</p>}</div>
  </div>
 }
 
-export function Settings({cloud,toggle,count,manage}:{cloud:boolean,toggle:()=>void,count:number,manage:()=>void}){
+export function Settings({cloud,toggle,count,manage,offlinePreview}:{cloud:boolean,toggle:()=>void,count:number|null,manage:()=>void,offlinePreview:boolean}){
  const [tab,select]=useState(0)
  const [tested,test]=useState(false)
  return <div className="tools"><h2>系统设置</h2><div className="prefs">
@@ -88,7 +154,7 @@ export function Settings({cloud,toggle,count,manage}:{cloud:boolean,toggle:()=>v
     <p>仅模拟脱敏和调用流程。当前没有发送任何合同内容。</p>
     <button className="primary" onClick={()=>test(true)}>检查 DeepSeek 连接</button>
     {tested&&<p role="status">原型未连接后端，无法发起真实连接测试。</p>}</>}
-   {tab===2&&<><h3>审查记录 · {count} 份</h3><p>数据仅保留在当前页面，刷新即恢复。磁盘可用空间待接入本地服务。</p><button className="primary" onClick={manage}>管理记录</button></>}
+   {tab===2&&<><h3>审查记录 · {count??'—'} 份</h3><p>{offlinePreview?'数据仅保留在当前页面，刷新即恢复。磁盘可用空间待接入本地服务。':'审查记录存储在本机。'}</p><button className="primary" onClick={manage}>管理记录</button></>}
   </div>
  </div></div>
 }

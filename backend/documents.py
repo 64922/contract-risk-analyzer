@@ -27,6 +27,7 @@ class Confirmation(BaseModel):
     contract_type: Literal["sale", "service", "lease", "other"]
     parties: tuple[PartyName, PartyName]
     stance: Literal["party_a", "party_b", "neutral"]
+    cloud_enabled: bool = False
 
 
 def failure(status: int, message: str) -> HTTPException:
@@ -43,6 +44,10 @@ def review_summary(review: Review, filename: str) -> dict:
         "parties": [review.party_a, review.party_b],
         "stance": review.stance,
         "created_at": review.created_at,
+        "cloud_enabled": review.cloud_enabled,
+        "risk_level": review.risk_level,
+        "score": review.score,
+        "pending_count": review.pending_count,
     }
 
 
@@ -139,6 +144,7 @@ def document_router(engine: Engine) -> APIRouter:
             party_a=settings.parties[0],
             party_b=settings.parties[1],
             stance=settings.stance,
+            cloud_enabled=settings.cloud_enabled,
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         ).on_conflict_do_nothing(index_elements=[Review.id]))
         db.commit()

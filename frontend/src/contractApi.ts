@@ -5,6 +5,7 @@ export type Confirmation = {
  contract_type: typeof contractTypes[number]
  parties: [string, string]
  stance: typeof reviewStances[number]
+ cloud_enabled?: boolean
 }
 
 export type UploadedContract = {
@@ -18,6 +19,9 @@ export type SavedSummary = Confirmation & {
  id: string
  filename: string
  created_at: string
+ risk_level: 'high'|'medium'|'low'|null
+ score: number|null
+ pending_count: number|null
 }
 export type SavedReview = SavedSummary & {body: string}
 export type ReviewList = {total: number, recent: SavedSummary[]}
@@ -36,6 +40,10 @@ function savedSummary(value: unknown): value is SavedSummary {
   && (contractTypes as readonly unknown[]).includes(value.contract_type)
   && (reviewStances as readonly unknown[]).includes(value.stance)
   && parties(value.parties) && value.parties.every(nonempty)
+  && typeof value.cloud_enabled==='boolean'
+  && (value.risk_level===null||typeof value.risk_level==='string'&&['high','medium','low'].includes(value.risk_level))
+  && (value.score===null||typeof value.score==='number'&&Number.isFinite(value.score))
+  && (value.pending_count===null||typeof value.pending_count==='number'&&Number.isSafeInteger(value.pending_count)&&value.pending_count>=0)
   && typeof value.created_at==='string' && Number.isFinite(Date.parse(value.created_at))
 }
 
@@ -85,3 +93,22 @@ export const saveConfirmation = (id: string, settings: Confirmation) =>
 
 export const listSaved = (signal: AbortSignal) => request('/reviews', reviewList, {signal})
 export const readReview = (id: string) => request(`/reviews/${id}`, savedReview(id))
+
+type ArchiveFilters = {name:string, contract_type:string, risk:string, sort:string}
+
+export const listArchive = (filters: ArchiveFilters, signal: AbortSignal) => {
+ const params = new URLSearchParams(Object.entries(filters).filter(([,value])=>value))
+ return request('/archive?' + params, (value): value is SavedSummary[] =>
+  Array.isArray(value) && value.every(savedSummary), {signal})
+}
+
+export const rerunReview = (source: string, id: string, settings: Confirmation) =>
+ request(`/reviews/${source}/reruns/${id}`, savedReview(id), {
+  method: 'PUT',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify(settings),
+ })
+
+export const deleteReview = (id: string) =>
+ request(`/reviews/${id}`, (value): value is {id:string} =>
+  object(value) && value.id===id, {method:'DELETE'})
