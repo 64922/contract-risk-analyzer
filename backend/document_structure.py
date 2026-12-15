@@ -66,10 +66,14 @@ def structure(body: str, blocks: list[tuple[int, Block]]) -> dict:
     return {"normalized_text": normalized, "removed_cr_at": removed_at, "segments": segments, "chunks": chunks}
 
 
+def original_span(parsed: dict, start: int, end: int) -> tuple[int, int]:
+    removed = parsed["removed_cr_at"]
+    return start + bisect_left(removed, start), end + bisect_left(removed, end)
+
+
 def reconcile_chunk_spans(parsed: dict, spans: Iterable[tuple[int, int, int]]) -> list[tuple[int, int]]:
     """将同一类别的窗口内证据映射到原文，并按完整绝对跨度去重。"""
     chunks = parsed["chunks"]
-    removed = parsed["removed_cr_at"]
     original_spans = set()
     for index, offset_start, offset_end in spans:
         if not 0 <= index < len(chunks):
@@ -78,7 +82,7 @@ def reconcile_chunk_spans(parsed: dict, spans: Iterable[tuple[int, int, int]]) -
         if not 0 <= offset_start < offset_end <= end - start:
             raise ValueError("证据偏移超出分段")
         first, last = start + offset_start, start + offset_end
-        original_spans.add((first + bisect_left(removed, first), last + bisect_left(removed, last)))
+        original_spans.add(original_span(parsed, first, last))
     return sorted(original_spans)
 
 

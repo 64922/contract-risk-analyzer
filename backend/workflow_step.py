@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session, defer
 
 from backend.database import connect
 from backend.document_structure import reconcile_chunk_spans, text_structure
-from backend.models import Document, Review
+from backend.models import Document, Review, ReviewExtraction, ReviewRiskSnapshot
 
 
-def run_step(database: Path, review_id: str, node: str) -> str:
+def run_step(database: Path, review_id: str, node: str, artifact_root: Path | None = None) -> str | dict:
     engine = connect(database)
     try:
         with Session(engine) as db:
@@ -41,12 +41,27 @@ def run_step(database: Path, review_id: str, node: str) -> str:
                 if mapped != sorted({tuple(chunk["original"]) for chunk in chunks}):
                     raise ValueError("正文分段与原文位置不一致")
                 return f"已校验 {len(segments)} 个原文段落与 {len(chunks)} 个正文分段。"
+            if node == "elements":
+                from backend.review_extraction import extract_review
+
+                return extract_review(document.body, parsed, artifact_root)
+            if node == "rules":
+                from backend.review_rules import evaluate_rules
+
+                review = db.get(Review, review_id)
+                extraction = db.get(ReviewExtraction, review_id)
+                return evaluate_rules(document.body, parsed, review.contract_type,
+                                      (review.party_a_role, review.party_b_role), review.stance,
+                                      extraction.payload if extraction else None)
             if node == "result":
                 segments = parsed["segments"]
                 headings = sum(segment["kind"] == "heading" for segment in segments)
                 pages = {segment["page"] for segment in segments if segment["page"] is not None}
                 locations = f"、{len(pages)} 个页面定位" if pages else ""
-                return f"已整理 {len(segments)} 个原文段落、{headings} 个章节标题{locations}。风险审查尚未运行。"
+                snapshot = db.get(ReviewRiskSnapshot, review_id)
+                result = (f"已整理 {len(snapshot.payload['risks'])} 项融合风险，综合风险指数 {snapshot.payload['score']}。"
+                          if snapshot else "此任务暂无风险结果。")
+                return f"已整理 {len(segments)} 个原文段落、{headings} 个章节标题{locations}。{result}"
             raise ValueError("未知步骤")
     finally:
         engine.dispose()
@@ -54,8 +69,8 @@ def run_step(database: Path, review_id: str, node: str) -> str:
 
 if __name__ == "__main__":
     try:
-        _, database, review_id, node = sys.argv
-        summary = run_step(Path(database), review_id, node)
+        _, database, review_id, node, *roots = sys.argv
+        summary = run_step(Path(database), review_id, node, Path(roots[0]) if roots else None)
     except Exception:
         sys.exit(1)
     print(json.dumps(summary))

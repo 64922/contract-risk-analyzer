@@ -42,11 +42,12 @@ def test_workflow_replays_real_progress_and_snapshot_after_restart(tmp_path):
         assert stream[-1] == (latest["sequence"], latest)
         assert latest["status"] == "partial"
         assert latest["result_available"]
-        assert latest["completed"] == 2
+        assert latest["completed"] == 4
         assert latest["nodes"]["document"]["summary"].startswith("已校验")
         assert latest["nodes"]["document"]["elapsed_ms"] >= 0
         assert latest["nodes"]["result"]["status"] == "completed"
-        for name in ("elements", "rules", "semantics", "merge", "retrieval", "verification"):
+        assert latest["nodes"]["rules"]["status"] == "completed"
+        for name in ("elements", "semantics", "retrieval", "verification"):
             assert latest["nodes"][name]["status"] == "skipped"
             assert latest["nodes"][name]["elapsed_ms"] is None
         assert BODY not in json.dumps(stream, ensure_ascii=False)
@@ -105,7 +106,7 @@ def test_retry_preserves_completed_steps_and_returns_local_result(tmp_path):
         url, _ = confirm(client)
         failed = events(client.get(f"{url}/events"))[-1][1]
         assert failed["status"] == "failed"
-        assert failed["completed"] == 1
+        assert failed["completed"] == 3
         assert failed["nodes"]["document"]["status"] == "completed"
         assert failed["result_available"]
         assert failed["nodes"]["result"]["status"] == "failed"
@@ -230,3 +231,77 @@ def test_second_service_cannot_recover_an_active_worker_job(tmp_path):
         assert active.get(url).json()["status"] == "running"
     with TestClient(create_app(database), base_url="http://127.0.0.1") as restarted:
         assert restarted.get(url).json()["status"] == "failed"
+
+def test_retry_resumes_old_skipped_rule_step_and_keeps_queue_running(tmp_path):
+    from sqlite3 import connect
+    from time import monotonic, sleep
+
+    database = tmp_path / "legacy.sqlite"
+    migrate(database)
+    client = TestClient(create_app(database), base_url="http://127.0.0.1")
+    waiting, _ = confirm(client, "升级前融合待执行.txt")
+    skipped, _ = confirm(client, "升级前融合已跳过.txt")
+    terminal, _ = confirm(client, "升级前已结束.txt")
+    records = [(url, client.get(url).json(), merge, status) for url, merge, status in
+               ((waiting, "waiting", "failed"), (skipped, "skipped", "failed"), (terminal, "skipped", "partial"))]
+
+    with connect(database) as connection:
+        for url, snapshot, merge, status in records:
+            snapshot.update(sequence=2, status=status, completed=1, retryable=status == "failed",
+                            result_available=True)
+            snapshot["nodes"]["document"].update(status="completed", summary="已校验旧任务原文。")
+            for step in ("elements", "rules", "semantics"):
+                snapshot["nodes"][step].update(status="skipped", summary="旧版本尚未接入。")
+            snapshot["nodes"]["merge"].update(status=merge)
+            review_id = url.split("/")[-2]
+            connection.execute("UPDATE review_workflows SET status = ?, snapshot = ? WHERE review_id = ?",
+                               (status, json.dumps(snapshot), review_id))
+            connection.execute("INSERT INTO review_workflow_events (review_id, sequence, snapshot) VALUES (?, ?, ?)",
+                               (review_id, 2, json.dumps(snapshot)))
+
+    with TestClient(create_app(database, migrate_schema=True), base_url="http://127.0.0.1") as client:
+        historical = client.get(terminal).json()
+        assert historical["nodes"]["rules"]["status"] == "skipped"
+        for url in (waiting, skipped):
+            assert client.put(f"{url}/retries/2").status_code == 200
+        newcomer, _ = confirm(client, "升级后新任务.txt")
+        for url in (waiting, skipped, newcomer):
+            expires = monotonic() + 60
+            snapshot = client.get(url).json()
+            while snapshot["status"] in {"queued", "running"} and monotonic() < expires:
+                sleep(0.05)
+                snapshot = client.get(url).json()
+            assert snapshot["status"] == "partial", snapshot
+            assert snapshot["nodes"]["rules"]["status"] == "completed"
+            assert snapshot["nodes"]["merge"]["status"] == "completed"
+            assert client.get(url.rsplit("/", 1)[0] + "/risks").json()["status"] == "available"
+        assert client.get(terminal).json() == historical
+        assert events(client.get(waiting + "/events"))[1][1]["nodes"]["rules"]["status"] == "skipped"
+
+def test_unreadable_model_lock_does_not_stall_local_review_queue(tmp_path, monkeypatch):
+    from pathlib import Path
+    from time import monotonic, sleep
+
+    from contract_nlp.inference import runtime_lock_path
+
+    lock_path = runtime_lock_path(tmp_path)
+    exists = Path.exists
+
+    def unreadable(path):
+        if path == lock_path:
+            raise PermissionError("模型锁当前不可读")
+        return exists(path)
+
+    monkeypatch.setattr(Path, "exists", unreadable)
+    with TestClient(create_app(tmp_path / "queue.sqlite", artifact_root=tmp_path, migrate_schema=True),
+                    base_url="http://127.0.0.1") as client:
+        for name in ("模型锁不可读.txt", "队列继续.txt"):
+            url, _ = confirm(client, name)
+            expires = monotonic() + 60
+            snapshot = client.get(url).json()
+            while snapshot["status"] in {"queued", "running"} and monotonic() < expires:
+                sleep(0.05)
+                snapshot = client.get(url).json()
+            assert snapshot["status"] == "partial"
+            assert snapshot["nodes"]["elements"]["status"] == "skipped"
+            assert snapshot["nodes"]["rules"]["status"] == "completed"

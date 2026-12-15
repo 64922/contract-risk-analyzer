@@ -18,7 +18,7 @@ def sample_docx():
     return data.getvalue()
 
 
-def sample_pdf(*, empty=False, scan=False, encrypted=False):
+def sample_pdf(*, empty=False, scan=False, encrypted=False, text=None):
     # 构造可由标准 PDF 阅读器打开的文件，保留真实坐标、文本和页面对象。
     content = b"" if empty else b"""
 0.8 w 70 585 m 270 585 l 270 625 l 70 625 l h S
@@ -29,6 +29,9 @@ BT /F1 16 Tf 70 710 Td (Terms of Delivery) Tj
 BT /F1 12 Tf 80 604 Td (Device) Tj ET
 BT /F1 12 Tf 180 604 Td (Ten units) Tj ET
 """
+    if text is not None:
+        literal = text.encode("ascii").replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+        content = b"BT /F1 14 Tf 70 710 Td (" + literal + b") Tj ET"
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",

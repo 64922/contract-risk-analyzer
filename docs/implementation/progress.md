@@ -8,7 +8,7 @@
 
 ```text
 $implement-spec
-按仓库分批执行规范继续 Spec #1 的第三批。先核对受阻交接和已锁定的评估产物，完成本批验收后停止。
+按仓库分批执行规范执行 Spec #1 的第五批。先核对第四批交接、`checkpoint-04` 和 GitHub 原生依赖，完成本批验收后停止。
 ```
 
 若本轮中断，明确指定“继续第 N 批”，先核对集成分支、已合并提交、GitHub 状态、工作树和持久化产物。若会话在另一台机器上且缺少本地开发分支或数据，先恢复相应成果，不能从 main 重做已验收工作。
@@ -20,7 +20,7 @@ $implement-spec
 | 1 | #2、#3、#14 | 已验收 | `checkpoint-01` | [第一批交接](#第一批交接) |
 | 2 | #5、#6、#7 | 已验收 | `checkpoint-02` | [第二批交接](#第二批交接) |
 | 3 | #8、#9、#10 | 已验收（恢复轮独立条款召回 77.27%） | `checkpoint-03` | [第三批恢复交接](#第三批恢复交接) |
-| 4 | #11、#12、#13、#18 | 未开始 | `checkpoint-04` | — |
+| 4 | #11、#12、#13、#18 | 已验收 | `checkpoint-04` | [第四批交接](#第四批交接) |
 | 5 | #4、#15、#16、#17、#20 | 未开始 | `checkpoint-05` | — |
 | 6 | #19、#21 | 未开始 | `checkpoint-06` | — |
 
@@ -236,3 +236,31 @@ python -m contract_nlp.evaluation evaluate --dataset $dataset --storage $storage
 2026 年 12 月 15 日在 GitHub 按依赖顺序留言并回读状态：[第 8 项留言](https://github.com/64922/contract-risk-analyzer/issues/8#issuecomment-7729224549)、[第 9 项留言](https://github.com/64922/contract-risk-analyzer/issues/9#issuecomment-7729226019)、[第 10 项留言](https://github.com/64922/contract-risk-analyzer/issues/10#issuecomment-7729227465)，#8、#9、#10 均已关闭；[父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1) 保持开放。代码、标签和检查点仅在本地，未推送。
 
 两个恢复轮工作树（`codex/issue-10-recovery`、`codex/batch-03-recovery-review`）的提交均已在集成历史中，工作树干净并已解除关联和移除；分支保留。旧 `storage/experiments/batch03-final-evaluation/` 保持原样，新锁、报告、日志和开发证据保留在主仓库 `storage/`。带注释的 `checkpoint-03` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-03^{commit}'` 核验。第 4 批须等待用户另行指令，不在此轮启动。
+
+## 第四批交接
+
+2026 年 12 月 16 日在 `codex/integration` 完成本地验收。起点 `4060100ce8260efcbbaaabdb655813ece35b63b1` 对应 `checkpoint-03`，验收代码为 `3b7d74c52494fdc3c7d8f8a883c5d6a584972a28`。GitHub 原生依赖已核对，#5 和 #10 均已关闭。#11 → #12 → #13 依次在本地验收合入，#18 独立合入。
+
+| Issue | 实现提交 | 集成提交 | 验收内容 |
+| --- | --- | --- | --- |
+| #11 | `5b8cca8`、`dbd7bd1`、`df49bc1`、`4dc250c`、`b992182`、`d4685a3` | `f5461aa`、`a7a357d`、`cbf454c` | TXT、DOCX 和 PDF 的本机锁定模型推理，主体、角色与合同类型确认及更正，要素双向定位、原件和重审结果隔离。 |
+| #12 | `4d0cd9e`、`83794d7`、`276582f` | `910737d` | 通用、买卖、服务、租赁共 25 条规则，覆盖正常、边界、冲突与缺失情形。未确认角色与缺模型时说明跳过范围。 |
+| #13 | `c0a26c2` | `738390b` | 按原文条款、主体、风险类别融合，保留证据及算分明细。原文双向定位、筛选排序、忽略恢复与历史采纳记录可验证。 |
+| #18 | `8984dbf`、`e0e4bb7` | `bd355f9` | 实验总览、冻结语料及 12 个 BIO 样本可追溯，竞技场对同一自定义文字执行四种本机方法。 |
+
+独立双轴审查覆盖 `checkpoint-03...738390b`。`f23a0cc` 修复旧任务恢复缺入参、模型锁权限异常、标准安装缺 `safetensors`、缺失核查范围和相关章节混淆、否定语句误触发、同一编号条款跨行重复计分、大写金额规范化、违约金支付掩盖付款缺失，以及角色未识别却显示完整覆盖。真实模型重审测试改为核对同一次审查结算后的快照、分数和原件。修复由 `3b7d74c` 合入并重跑阶段验收。
+
+### 验收证据
+
+- Python 3.11.18 `contract-risk` 环境设置 `CONTRACT_RISK_TEST_ARTIFACTS` 为主仓库 `storage` 的绝对路径，令 `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`，运行 `python -m pytest -p no:cacheprovider --basetemp <隔离目录> -q`。宿主环境 **153 项全部通过**，耗时 328.56 秒，Starlette 弃用提示 1 项。默认沙箱对锁文件的 ACL 拒绝导致 4 条真实模型用例失败，日志为 `storage/tests/04/final-3b7d74c/pytest.log`，可读取锁的宿主复跑日志为同目录 `locked-suite/pytest.log`。`python -m pip check` 通过。
+- pnpm 11.25.0 下 `pnpm --dir frontend run typecheck`、`pnpm --dir frontend run build` 通过。Vite 报已有依赖指令及分块大小提示。无独立 precheck、lint 命令。`git -c core.whitespace=cr-at-eol diff --check checkpoint-03...3b7d74c` 和 `git diff --exit-code baseline-v2 -- docs/ui-v2` 均通过。
+- 构建后用 `python frontend/preview.py` 通过全部 12 个定稿视图。`tests/desktop_import.py`、`desktop_parsing.py`、`desktop_archive.py`、`desktop_extraction.py`、`desktop_lab.py`、`desktop_risks.py` 的 Edge 回归均通过。每项使用 `--test-root <隔离绝对目录>`，提取和实验中心另使用 `--artifact-root <storage绝对路径>`。桌面定稿对照为 1280×720、1366×768 和 1920×1080，产物与各项日志在 `storage/tests/04/final-3b7d74c/`。
+- 以真实文件、锁定模型及关闭云端的设置验证抽取与规则，模型和竞技场实测运行在本机 CPU。风险页交互覆盖本机服务的模型缺失降级。缺失证据的 Unicode 字符范围、导航和空态另以模拟规则响应检验。已有建议采纳通过旧库与 API 测试验证，本批范围为已有建议的处理流程。
+- 在隔离副本上执行 `backend.database.migrate`，将含原件及审查记录的 `0004` 升至 `0007` 并再次运行，核对原件字节、审查立场、合同类型及外键。`tests/test_review_risks.py` 验证 `0006` 数据回填和已有采纳，工作流用例验证旧待融合记录恢复、既有终态保留以及后续任务继续处理。迁移日志为 `storage/tests/04/final-3b7d74c/migration.log`。
+- 复用 `storage/experiments/batch03-recovery-01/` 和语料版本 `zh-contracts-v2`。锁、测试、验证与条款模型 JSON 的 SHA-256 均与第三批交接一致。第三批独立条款召回率 77.27% 由实验中心读取已有测试报告。桌面与 API 测试重载本机权重，模型开发与训练均属于第三批。此次没有付费外发。
+
+### 归档
+
+本地验收先记录于 `e34177a`。2026 年 12 月 16 日按依赖顺序发表验收记录，回读确认 #11、#12、#13、#18 均已关闭，父任务 #1 仍开放。代码和测试产物留在本地。[#11 验收留言](https://github.com/64922/contract-risk-analyzer/issues/11#issuecomment-7741255677) · [#12 验收留言](https://github.com/64922/contract-risk-analyzer/issues/12#issuecomment-7741258928) · [#13 验收留言](https://github.com/64922/contract-risk-analyzer/issues/13#issuecomment-7741262859) · [#18 验收留言](https://github.com/64922/contract-risk-analyzer/issues/18#issuecomment-7741265550) · [父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1)
+
+五个本轮临时工作树均已合入且无未提交文件，经核对后解除关联并移除。各分支、主仓库和 `storage/tests/04/` 验收产物均保留。带注释的本地标签 `checkpoint-04` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-04^{commit}'` 核验。第 5 批等待用户另行指令。

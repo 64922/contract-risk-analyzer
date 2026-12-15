@@ -38,7 +38,7 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
   <div className="sheet confirm">
    <div className="fileHead"><FileText/>{title} · {format}{!imported&&' · 9 条'}</div>
    <h2>{imported?.saved?'已确认的审查信息':'确认审查信息'}</h2>
-   <p>{imported?(imported.saved?'合同已保存':'请核对合同类型、签约主体与审查立场。'):'已预填示例信息。切换类型可同步预览其他示例。'}</p>
+   <p>{imported?(imported.saved?'合同已保存':'请核对合同类型、签约主体、业务角色与审查立场。'):'已预填示例信息。切换类型可同步预览其他示例。'}</p>
    <label className="field">合同类型<select disabled={locked} value={selectedType??id} onChange={e=>{
     if(imported)imported.update({...imported.settings,contract_type:e.target.value as Confirmation['contract_type']})
     else set({...task,id:+e.target.value})
@@ -51,7 +51,7 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
     if(imported)imported.update({...imported.settings,stance:reviewStances[i]})
     else set({...task,side:i})
    }}>
-    {name} {roles[id]?.[i]??'审查'}{side===i&&<Check size={16}/>}</button>)}</div>
+    {name} {imported?(imported.settings.party_roles?.[i]??'审查'):(roles[id]?.[i]??'审查')}{side===i&&<Check size={16}/>}</button>)}</div>
    {parties.map((v,i)=><label className="field" key={i}>{stance[i]}
     <input readOnly={locked} maxLength={60} value={v} onChange={e=>{
      if(imported){
@@ -60,6 +60,13 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
       imported.update({...imported.settings,parties:next})
      }else set({...task,parties:parties.map((p,j)=>i===j?e.target.value:p)})
     }}/></label>)}
+   {imported&&parties.map((_,i)=><label className="field" key={i}>{stance[i]}业务角色
+    <input readOnly={locked} maxLength={60} placeholder="按合同填写（选填）" value={imported.settings.party_roles?.[i]??''}
+     onChange={e=>{
+      const next:[string|null,string|null]=[...(imported.settings.party_roles??[null,null])]
+      next[i]=e.target.value||null
+      imported.update({...imported.settings,party_roles:next})
+     }}/></label>)}
    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={imported?imported.settings.cloud_enabled??false:cloud}
     disabled={!!imported} onChange={()=>set({...task,cloud:!cloud})}/></label>
    <p>{imported?'真实合同的云端分析尚未接入。':cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>

@@ -37,11 +37,12 @@ def archive_router(engine: Engine, drafts: UploadDrafts) -> APIRouter:
         if db.scalar(select(Document.id).where(Document.id == key)) is not None:
             raise failure(409, "重审标识已用于合同原件，请重新打开审查信息。")
         db.execute(insert(Review).from_select(
-            ["id", "document_id", "contract_type", "party_a", "party_b", "stance",
+            ["id", "document_id", "contract_type", "party_a", "party_b", "party_a_role", "party_b_role", "stance",
              "created_at", "cloud_enabled", "rerun_source_id"],
             select(
                 literal(key), Review.document_id, literal(settings.contract_type),
-                literal(settings.parties[0]), literal(settings.parties[1]), literal(settings.stance),
+                literal(settings.parties[0]), literal(settings.parties[1]),
+                literal(settings.party_roles[0]), literal(settings.party_roles[1]), literal(settings.stance),
                 literal(datetime.now(timezone.utc).isoformat(timespec="milliseconds")),
                 literal(settings.cloud_enabled), literal(source_key),
             ).where(Review.id == source_key),
