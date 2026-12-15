@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import * as Dialog from '@radix-ui/react-dialog'
 import {motion, MotionConfig} from 'motion/react'
@@ -7,7 +7,8 @@ import {Art} from './Art'
 import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
-import {Confirm,Scan} from './Flow'
+import {Confirm,Scan,ScanReview} from './Flow'
+import {fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
 import {Lab} from './Lab'
@@ -19,18 +20,73 @@ const nav = [['工作台',LayoutDashboard],['合同档案',FolderOpen],['知识�
 const pages=['home','archive','library','lab','settings','confirm','scan','reader','edit','report']
 const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
 type Detail = {title:string,body:string,tag?:string}
+type Imported = {settings:Confirmation,returnPage?:'home'|'archive'} & (
+ {document:UploadedContract,saved:false,rerunId?:never}|
+ {document:SavedReview,saved:false,rerunId:string}|
+ {document:SavedReview,saved:true,rerunId?:never}
+)
+type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'error',message:string}
 
 function Home(){
  const mode='C'
- const [page,setPage]=useState(pages.includes(location.hash.slice(1))?location.hash.slice(1):'home')
+ const [initialPage,initialReview]=location.hash.slice(1).split('/')
+ const [page,setPage]=useState(pages.includes(initialPage)?initialPage:'home')
+ const [reviewRoute,setReviewRoute]=useState(
+  location.protocol!=='file:'&&['scan','reader'].includes(initialPage)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null,
+ )
  const [collapsed,collapse]=useState(false)
  const [cloud,setCloud]=useState(true)
  const [tasks,save]=useState(()=>[0,1,2].map(i=>create(i,3-i)))
  const next=useRef(4)
  const [task,set]=useState(tasks[0])
  const [selected,select]=useState(0)
- const go=(v:string)=>{location.replace('#'+v);setPage(v);window.scrollTo(0,0)}
+ const [imported,setImported]=useState<Imported|null>(null)
+ const [reviewRestore,setReviewRestore]=useState({attempt:0,error:''})
+ const [savedList,setSavedList]=useState<SavedList>({status:'loading'})
+ const [listAttempt,setListAttempt]=useState(0)
+ const [pending,setPending]=useState(false)
+ const activeImport=useRef<symbol|null>(null)
+ const offlinePreview=location.protocol==='file:'
+ const [filter,setFilter]=useState('')
+ const savedReviews=savedList.status==='ready'?savedList.data.recent:[]
+ const riskKeys:Record<string,string>={高:'high',中:'medium',低:'low'}
+ const recent=savedReviews.filter(row=>!filter||row.risk_level===riskKeys[filter])
+ const go=(v:string,reviewId:string|null=null)=>{
+  activeImport.current=null
+  setPending(false)
+  location.replace('#'+v+(reviewId?'/'+reviewId:''))
+  setReviewRoute(reviewId)
+  setPage(v)
+  window.scrollTo(0,0)
+ }
+ useEffect(()=>{
+  if(offlinePreview||(page!=='home'&&page!=='settings'))return
+  const controller=new AbortController()
+  setSavedList({status:'loading'})
+  listSaved(controller.signal).then(data=>{
+   if(!controller.signal.aborted)setSavedList({status:'ready',data})
+  }).catch(error=>{
+   if(!controller.signal.aborted)setSavedList({
+    status:'error',message:error instanceof Error?error.message:'无法读取审查记录，请重试。',
+   })
+  })
+  return ()=>controller.abort()
+ },[page,offlinePreview,listAttempt])
+ const routeDocument=imported?.saved&&imported.document.id===reviewRoute?imported.document:null
+ const {attempt:restoreAttempt}=reviewRestore
+ useEffect(()=>{
+  if(!reviewRoute||routeDocument)return
+  const controller=new AbortController()
+  setReviewRestore({attempt:restoreAttempt,error:''})
+  void readReview(reviewRoute,controller.signal).then(document=>{
+   if(!controller.signal.aborted)setImported({document,settings:document,saved:true})
+  }).catch(error=>{
+   if(!controller.signal.aborted)setReviewRestore({attempt:restoreAttempt,error:error.message})
+  })
+  return ()=>controller.abort()
+ },[reviewRoute,routeDocument,restoreAttempt])
  function open(t:Task,again=false){
+  setImported(null)
   set(again?{...t,cloud,decisions:[0,0,0]}:t)
   select(0)
   go(again?'confirm':'reader')
@@ -44,16 +100,72 @@ function Home(){
   set(t);save(tasks.map(old=>old.key===t.key?t:old))
  }
  const data=tasks.map(analyze)
- const [filter,setFilter]=useState('')
  const [detail,show]=useState<Detail|null>(null)
  const [drag,setDrag]=useState(false)
  const input=useRef<HTMLInputElement>(null)
+ async function runImport(title:string,action:(current:()=>boolean)=>Promise<void>){
+  if(activeImport.current)return
+  const request=Symbol()
+  const current=()=>activeImport.current===request
+  activeImport.current=request
+  setPending(true)
+  try{
+   await action(current)
+  }catch(error){
+   if(current())show({title,tag:'本机合同',body:error instanceof Error?error.message:'请重试。'})
+  }finally{
+   if(current()){
+    activeImport.current=null
+    setPending(false)
+   }
+  }
+ }
  function pick(files:FileList|null){
-  const f=files?.[0]
-  if(!f)return
-  if(files.length!==1||!f.size||!/[.](pdf|docx|txt)$/i.test(f.name)){
-   show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
-  }else show({title:f.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
+  const file=files?.[0]
+  if(!file||activeImport.current)return
+  if(offlinePreview){
+   if(files.length!==1||!file.size||!/[.](pdf|docx|txt)$/i.test(file.name)){
+    show({title:'无法选择合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 文件。'})
+   }else show({title:file.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
+   return
+  }
+  if(files.length!==1||!file.size||!/[.](pdf|docx|txt)$/i.test(file.name)){
+   show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 合同。'})
+   return
+  }
+  void runImport('无法选择合同',async current=>{
+   const document=await uploadContract(file)
+   if(!current())return
+   setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral'}})
+   go('confirm')
+  })
+ }
+ function showSaved(document:SavedReview,returnPage:'home'|'archive'='home'){
+  setImported({document,settings:document,saved:true,returnPage})
+  go('confirm')
+ }
+ function openSaved(id:string,again:boolean,returnPage:'home'|'archive'){
+  void runImport('无法读取合同',async current=>{
+   const document=await readReview(id)
+   if(!current())return
+   if(again){
+    const {contract_type,parties,stance,cloud_enabled}=document
+    setImported({document,settings:{contract_type,parties,stance,cloud_enabled},saved:false,rerunId:crypto.randomUUID(),returnPage})
+    go('confirm')
+   }else showSaved(document,returnPage)
+  })
+ }
+ function confirmImported(){
+  if(!imported)return
+  if(imported.saved){go(imported.returnPage??'home');return}
+  void runImport('无法保存合同',async current=>{
+   const {document,settings,rerunId,returnPage}=imported
+   const saved=rerunId?await rerunReview(document.id,rerunId,settings):await saveConfirmation(document.id,settings)
+   if(current()){
+    setImported({document:saved,settings:saved,saved:true,returnPage})
+    go('scan',saved.id)
+   }
+  })
  }
  return <div className={'app C desktop '+(collapsed?'compact':'')}>
   <nav>
@@ -65,16 +177,31 @@ function Home(){
   <main className={page==='reader'?'wide':''}>
    <header className="flex items-center justify-between">
     <div className="flex items-center gap-3"><button aria-label="切换导航" onClick={()=>collapse(!collapsed)}><PanelLeft size={18}/></button><button onClick={()=>go('home')}>契衡</button> / <b>{titles[pages.indexOf(page)]}</b></div>
-    <div className="flex items-center gap-2"><LockKeyhole size={14}/>本机原型　·　示例数据　 |　模型未连接</div>
+    <div className="flex items-center gap-2"><LockKeyhole size={14}/>{offlinePreview?'本机原型　·　示例数据　 |　模型未连接':'本机工作台　·　模型未连接'}</div>
    </header>
-   {page==='confirm'&&<Confirm task={task} set={set} start={()=>go('scan')}/>}
-   {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
-   {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'}/>}
+   {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
+    ...imported.document,settings:imported.settings,saved:imported.saved,pending,
+    openReader:()=>go('reader',imported.saved?imported.document.id:null),
+    openProgress:imported.saved&&imported.document.has_workflow?()=>go('scan',imported.document.id):undefined,
+    returnLabel:imported.returnPage==='archive'?'返回合同档案':undefined,
+    update:settings=>setImported({...imported,settings}),
+   }:undefined}/>}
+   {page==='scan'&&(reviewRoute
+    ?<ScanReview key={reviewRoute} id={reviewRoute} filename={routeDocument?.filename} settings={routeDocument??undefined}
+      metadataError={reviewRestore.error} retryMetadata={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}
+      back={()=>go(imported?.returnPage??'home')} backLabel={imported?.returnPage==='archive'?'返回合同档案':'返回工作台'}
+      finish={()=>go('reader',reviewRoute)}/>
+    :<Scan task={task} cancel={()=>go('home')} finish={finish}/>)}
+   {page==='reader'&&reviewRoute&&!routeDocument&&<div className="bar">
+    {reviewRestore.error?<><span role="alert">{reviewRestore.error}</span><button onClick={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}>重试</button></>:<span role="status">正在读取合同…</span>}
+    <button onClick={()=>go('home')}>返回工作台</button>
+   </div>}
+   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
-   {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open}/>}
+   {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
    {page==='lab'&&<Lab/>}
-   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={tasks.length} manage={()=>go('archive')}/>}
+   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:null} offlinePreview={offlinePreview} manage={()=>go('archive')}/>}
    {page==='home'&&<>
    <motion.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
     onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
@@ -85,7 +212,7 @@ function Home(){
      <h1>{drag?'松开以选择合同':'今天，审查哪份合同？'}</h1>
      <p>识别关键条款，定位风险原文，生成修改建议。</p>
      <div className="actions flex items-center gap-4 flex-wrap">
-      <button className="primary" onClick={()=>input.current?.click()}><Upload size={18}/> 上传合同</button>
+      <button className="primary" disabled={pending} onClick={()=>input.current?.click()}><Upload size={18}/> {pending?'正在读取合同…':'上传合同'}</button>
       <span>或拖拽文件至此<br/>文本型 PDF、DOCX、TXT</span>
      </div>
     </div>
@@ -99,8 +226,12 @@ function Home(){
    <div className="lower">
     <aside>
      <h2>审查概览</h2>
-     {['审查记录','待处理风险','高风险合同'].map((name,i)=><div className="stat" key={name}>
-       <span>{name}</span><strong>{[tasks.length,data.reduce((sum,r)=>sum+r.pending,0),data.filter(r=>r.level==='高').length][i]}</strong>
+     {[
+      [offlinePreview?'审查记录':'本机已保存',offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:'—'],
+      ['待处理风险',offlinePreview?data.reduce((sum,r)=>sum+r.pending,0):(savedList.status==='ready'?savedList.data.pending_count:null)??'未就绪'],
+      ['高风险合同',offlinePreview?data.filter(r=>r.level==='高').length:(savedList.status==='ready'?savedList.data.high_count:null)??'未就绪'],
+     ].map(([name,value])=><div className="stat" key={name}>
+       <span>{name}</span><strong>{value}</strong>
      </div>)}
     </aside>
     <article>
@@ -110,14 +241,28 @@ function Home(){
         <option value="">全部风险</option>{['高','中','低'].map(r=><option key={r} value={r}>{r}风险</option>)}
        </select><ChevronDown size={14} className="absolute right-2 top-3 pointer-events-none"/></label>
      </div>
-     {tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{
+     {!offlinePreview&&savedList.status==='loading'&&<p role="status">正在读取本机审查记录…</p>}
+     {!offlinePreview&&savedList.status==='error'&&<p role="alert">{savedList.message}
+      <button onClick={()=>setListAttempt(value=>value+1)}>重试</button>
+     </p>}
+     {recent.map(row=>{
+      const format=fileFormat(row.filename)
+      return <button className="row" disabled={pending} key={row.id}
+       aria-label={row.filename+' '+format+' 已保存'} onClick={()=>openSaved(row.id,false,'home')}>
+         <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_level?'已审查':'风险未就绪'}</span>
+         <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>{row.has_workflow?'继续审查':'查看正文'}<ChevronRight size={16}/>
+        </button>
+     })}
+     {offlinePreview&&tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{
        const [title,,format]=contracts[t.id]
        const {level,pending}=analyze(t)
        return <button className="row" key={t.key} onClick={()=>open(t)}>
         <FileText size={19}/><b>{title}</b><em>{format}</em><span>{stance[t.side]} · 待处理 {pending}</span>
         <mark data-level={level}>{level}风险</mark><time>{t.date}</time>继续审查<ChevronRight size={16}/>
        </button>})}
-     {!data.some(t=>!filter||t.level===filter)&&<p>暂无匹配的审查记录</p>}
+     {(!offlinePreview&&savedList.status==='ready'&&!filter&&!savedReviews.length)&&<p>暂无本机审查记录</p>}
+     {!!filter&&(offlinePreview?!data.some(t=>t.level===filter):
+      savedList.status==='ready'&&!recent.length)&&<p>暂无匹配的审查记录</p>}
     </article>
    </div>
    </>}
