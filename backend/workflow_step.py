@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
 
 from backend.database import connect
-from backend.document_structure import text_structure
+from backend.document_structure import reconcile_chunk_spans, text_structure
 from backend.models import Document, Review
 
 
@@ -33,6 +33,13 @@ def run_step(database: Path, review_id: str, node: str) -> str:
                         or any(previous["owned"][1] != current["owned"][0]
                                for previous, current in zip(chunks, chunks[1:]))):
                     raise ValueError("文档分段或原文位置无效")
+                windows = [
+                    (index, 0, chunk["normalized"][1] - chunk["normalized"][0])
+                    for index, chunk in enumerate(chunks)
+                ]
+                mapped = reconcile_chunk_spans(parsed, windows)
+                if mapped != sorted({tuple(chunk["original"]) for chunk in chunks}):
+                    raise ValueError("正文分段与原文位置不一致")
                 return f"已校验 {len(segments)} 个原文段落与 {len(chunks)} 个正文分段。"
             if node == "result":
                 segments = parsed["segments"]

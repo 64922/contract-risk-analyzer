@@ -64,6 +64,8 @@ def test_delete_leaves_other_reviews_and_shared_original_available(tmp_path):
         assert deleted.json() == {"id": previous["id"]}
         assert client.get(f"/api/reviews/{previous['id']}").status_code == 404
         assert client.get(f"/api/reviews/{next_key}").json()["body"] == BODY
+        assert client.put(f"/api/documents/{previous['id']}/confirmation", json=SETTINGS).status_code == 404
+        assert client.put(f"/api/reviews/{next_key}/reruns/{previous['id']}", json=SETTINGS).status_code == 409
         assert client.get(original).content == BODY.encode()
         assert client.get(f"/api/reviews/{unrelated['id']}").json() == unrelated
         assert client.get("/api/reviews").json()["total"] == 2
@@ -99,3 +101,49 @@ def test_archive_filters_name_type_and_unavailable_risk_and_matches_home(tmp_pat
         assert find(risk="high") == []
         assert find(risk="unavailable", sort="score") == find()
         assert find(sort="pending") == find()
+
+
+def test_home_counts_all_reviews_with_persisted_metrics(tmp_path):
+    from sqlalchemy import text
+
+    from backend.database import connect
+
+    database = tmp_path / "archive.sqlite3"
+    migrate(database)
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as client:
+        older = save(client)
+        middle = save(client)
+        for _ in range(3):
+            save(client)
+
+        # 批次二只读审查指标，以既有记录模拟后续批次产生的持久化结果。
+        engine = connect(database)
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE reviews SET risk_level = :level, pending_count = :pending WHERE id = :key"),
+                [{"level": "high", "pending": 4, "key": older["id"]},
+                 {"level": "medium", "pending": 2, "key": middle["id"]}],
+            )
+        engine.dispose()
+        home = client.get("/api/reviews").json()
+        assert home["total"] == 5
+        assert home["pending_count"] == 6 and home["high_count"] == 1
+        assert all(record["id"] not in {older["id"], middle["id"]} for record in home["recent"])
+
+
+def test_caller_cannot_reserve_an_uploaded_draft_as_rerun(tmp_path):
+    database = tmp_path / "archive.sqlite3"
+    migrate(database)
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as client:
+        source = save(client)
+        replacement = "乙方交付办公场所。"
+        draft = client.post(
+            "/api/documents", content=replacement.encode(),
+            headers={"X-Contract-Filename": "draft.txt", "Content-Type": "application/octet-stream"},
+        ).json()
+        key = draft["id"]
+        assert client.put(f"/api/reviews/{source['id']}/reruns/{key}", json=SETTINGS).status_code == 409
+        confirmed = client.put(f"/api/documents/{key}/confirmation", json=SETTINGS).json()
+        assert confirmed["document_id"] == key
+        assert confirmed["body"] == replacement
+        assert client.get(f"/api/reviews/{key}").json() == confirmed

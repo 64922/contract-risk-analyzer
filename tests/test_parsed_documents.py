@@ -47,6 +47,27 @@ def test_txt_normalizes_offsets_and_keeps_repeated_evidence(tmp_path: Path):
         assert restarted.get(f"/api/reviews/{key}").json()["parsed"] == parsed
 
 
+def test_reconciles_evidence_visible_only_in_neighboring_chunk(tmp_path):
+    from backend.document_structure import reconcile_chunk_spans
+
+    database = tmp_path / "evidence.sqlite3"
+    migrate(database)
+    evidence = "乙方" + "交" * 249 + "设备"
+    body = "合同\r\n" + "甲" * 2044 + evidence + "完"
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as client:
+        parsed = upload(client, "证据.txt", body.encode()).json()["parsed"]
+    # [2047, 2300) 从左侧窗口的核心区开始，完整证据只出现在右窗。
+    assert parsed["chunks"][0]["normalized"][1] < 2300
+    right_start = parsed["chunks"][1]["normalized"][0]
+    spans = reconcile_chunk_spans(parsed, [
+        (1, 2047 - right_start, 2300 - right_start),
+        (0, 2047, 2049),
+        (1, 2047 - right_start, 2049 - right_start),
+    ])
+    assert spans == [(2048, 2050), (2048, 2301)]
+    assert [body[start:end] for start, end in spans] == ["乙方", evidence]
+
+
 def test_docx_keeps_heading_paragraph_order_table_and_original(tmp_path):
     db = tmp_path / "contract.sqlite3"
     migrate(db)
@@ -115,7 +136,7 @@ def test_disguised_and_blank_files_offer_retry(tmp_path):
             assert reason in error["message"] and error["retryable"] and error["trace_id"]
         oversize = upload(client, "过大.pdf", b" " * (8 * 1024 * 1024 + 1))
         assert oversize.status_code == 413 and oversize.json()["detail"]["retryable"]
-        assert client.get("/api/reviews").json() == {"total": 0, "recent": []}
+        assert client.get("/api/reviews").json() == {"total": 0, "recent": [], "pending_count": None, "high_count": None}
         assert upload(client, "可重试.pdf", sample_pdf()).status_code == 201
 
 
@@ -144,3 +165,24 @@ def test_upgrade_keeps_existing_txt_and_original(tmp_path):
     with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
         assert client.get(f"/api/reviews/{key}").json()["parsed"]["normalized_text"] == "设备合同\n第一条 保留旧库。"
         assert client.get(f"/api/documents/{key}/original").content == original
+
+
+def test_docx_keeps_nested_table_text_in_order(tmp_path):
+    from io import BytesIO
+
+    from docx import Document
+
+    document = Document()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "嵌套前"
+    cell.add_table(rows=1, cols=1).cell(0, 0).text = "嵌套设备及金额"
+    cell.paragraphs[-1].text = "嵌套后"
+    source = BytesIO()
+    document.save(source)
+
+    database = tmp_path / "nested.sqlite3"
+    migrate(database)
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as client:
+        result = upload(client, "嵌套表格.docx", source.getvalue())
+        assert result.status_code == 201
+        assert result.json()["body"] == "嵌套前\n嵌套设备及金额\n嵌套后"

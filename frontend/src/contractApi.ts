@@ -33,9 +33,10 @@ export type SavedSummary = Confirmation & {
  risk_level: 'high'|'medium'|'low'|null
  score: number|null
  pending_count: number|null
+ has_workflow: boolean
 }
 export type SavedReview = SavedSummary & {body: string,document_id: string,parsed: {segments: ContractSegment[]}}
-export type ReviewList = {total: number, recent: SavedSummary[]}
+export type ReviewList = {total: number, pending_count: number|null, high_count: number|null, recent: SavedSummary[]}
 
 const object = (value: unknown): value is Record<string, unknown> =>
  typeof value === 'object' && value !== null
@@ -46,6 +47,9 @@ const identifier = (value: unknown): value is string =>
 const parties = (value: unknown): value is [string, string] =>
  Array.isArray(value) && value.length === 2 && value.every(name=>typeof name==='string' && name.length<=60)
 
+const metric = (value: unknown): value is number|null =>
+ value===null||typeof value==='number'&&Number.isSafeInteger(value)&&value>=0
+
 function savedSummary(value: unknown): value is SavedSummary {
  return object(value) && identifier(value.id) && nonempty(value.filename)
   && (contractTypes as readonly unknown[]).includes(value.contract_type)
@@ -54,7 +58,7 @@ function savedSummary(value: unknown): value is SavedSummary {
   && typeof value.cloud_enabled==='boolean'
   && (value.risk_level===null||typeof value.risk_level==='string'&&['high','medium','low'].includes(value.risk_level))
   && (value.score===null||typeof value.score==='number'&&Number.isFinite(value.score))
-  && (value.pending_count===null||typeof value.pending_count==='number'&&Number.isSafeInteger(value.pending_count)&&value.pending_count>=0)
+  && typeof value.has_workflow==='boolean' && metric(value.pending_count)
   && typeof value.created_at==='string' && Number.isFinite(Date.parse(value.created_at))
 }
 
@@ -79,6 +83,7 @@ const uploadedContract = (value: unknown): value is UploadedContract =>
 
 function reviewList(value: unknown): value is ReviewList {
  return object(value) && typeof value.total==='number' && Number.isSafeInteger(value.total) && value.total>=0
+  && metric(value.pending_count) && metric(value.high_count)
   && Array.isArray(value.recent) && value.recent.length===Math.min(value.total,3)
   && value.recent.every(savedSummary)
 }

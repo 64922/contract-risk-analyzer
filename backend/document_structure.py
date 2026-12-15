@@ -1,4 +1,5 @@
 from bisect import bisect_left
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import islice
 import re
@@ -52,7 +53,7 @@ def structure(body: str, blocks: list[tuple[int, Block]]) -> dict:
             "normalized": [normalized_offset(start), normalized_offset(end)],
         })
 
-    # 相邻窗口提供上下文，每个证据起点只归属于一个互不重叠的核心区间。
+    # 核心区只用于验证连续覆盖。证据可以由任一能完整容纳它的窗口产生。
     chunks = []
     for core_start in range(0, len(normalized), CHUNK_SIZE):
         core_end = min(core_start + CHUNK_SIZE, len(normalized))
@@ -63,6 +64,22 @@ def structure(body: str, blocks: list[tuple[int, Block]]) -> dict:
             "original": [original_offset(start), original_offset(end)],
         })
     return {"normalized_text": normalized, "removed_cr_at": removed_at, "segments": segments, "chunks": chunks}
+
+
+def reconcile_chunk_spans(parsed: dict, spans: Iterable[tuple[int, int, int]]) -> list[tuple[int, int]]:
+    """将同一类别的窗口内证据映射到原文，并按完整绝对跨度去重。"""
+    chunks = parsed["chunks"]
+    removed = parsed["removed_cr_at"]
+    original_spans = set()
+    for index, offset_start, offset_end in spans:
+        if not 0 <= index < len(chunks):
+            raise ValueError("证据分段不存在")
+        start, end = chunks[index]["normalized"]
+        if not 0 <= offset_start < offset_end <= end - start:
+            raise ValueError("证据偏移超出分段")
+        first, last = start + offset_start, start + offset_end
+        original_spans.add((first + bisect_left(removed, first), last + bisect_left(removed, last)))
+    return sorted(original_spans)
 
 
 def text_structure(body: str, *, legacy: bool = False) -> dict:

@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {request} from './contractApi'
 
 export const workflowNodes=['document','elements','rules','semantics','merge','retrieval','verification','result'] as const
+export type WorkflowNode=typeof workflowNodes[number]
 const nodeStates=['waiting','running','completed','failed','skipped','cancelled'] as const
 const workflowStates=['queued','running','cancelling','completed','partial','failed','cancelled'] as const
 type NodeState=typeof nodeStates[number]
@@ -13,7 +14,7 @@ export type Workflow={
  completed:number
  result_available:boolean
  retryable:boolean
- nodes:Record<typeof workflowNodes[number],Stage>
+ nodes:Record<WorkflowNode,Stage>
 }
 
 const isObject=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null

@@ -18,6 +18,22 @@ MAX_PAGE_OBJECTS = 30_000
 MAX_MEMORY = 384 * 1024 * 1024
 
 
+def docx_table_rows(table):
+    from docx.text.paragraph import Paragraph
+
+    for row in table.rows:
+        cells = []
+        for cell in row.cells:
+            pieces = []
+            for item in cell.iter_inner_content():
+                if isinstance(item, Paragraph):
+                    pieces.append(item.text)
+                else:
+                    pieces.extend(docx_table_rows(item))
+            cells.append("\n".join(pieces).strip())
+        yield " | ".join(cells)
+
+
 def docx_blocks(data: bytes):
     from docx import Document
     from docx.text.paragraph import Paragraph
@@ -41,8 +57,8 @@ def docx_blocks(data: bytes):
             heading = style is not None and (style.style_id.startswith("Heading") or style.style_id == "Title")
             yield Block(item.text, "heading" if heading else "paragraph", paragraph=index)
         else:
-            for row in item.rows:
-                yield Block(" | ".join(cell.text.strip() for cell in row.cells), "table", paragraph=index)
+            for row in docx_table_rows(item):
+                yield Block(row, "table", paragraph=index)
 
 
 def pdf_blocks(data: bytes):

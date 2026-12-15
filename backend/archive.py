@@ -1,18 +1,19 @@
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import Engine, delete, literal, select
+from sqlalchemy import Engine, delete, literal, select, text
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
-from backend.documents import Confirmation, failure, review_detail, review_summary
-from backend.models import Document, Review
+from backend.documents import Confirmation, UploadDrafts, detail_query, failure, review_detail, review_summary
+from backend.models import Document, Review, Workflow
 from backend.workflow import QueueFull, enqueue
 
 
-def archive_router(engine: Engine) -> APIRouter:
+def archive_router(engine: Engine, drafts: UploadDrafts) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     def session():
@@ -24,6 +25,17 @@ def archive_router(engine: Engine) -> APIRouter:
     @router.put("/reviews/{source_id}/reruns/{review_id}")
     def rerun(source_id: UUID, review_id: UUID, settings: Confirmation, db: Database):
         source_key, key = str(source_id), str(review_id)
+        with drafts.lock:
+            drafts.expire(monotonic())
+            if key in drafts.entries:
+                raise failure(409, "重审标识已用于合同草稿，请重新打开审查信息。")
+            with db.begin():
+                db.execute(text("BEGIN IMMEDIATE"))
+                return create_rerun(db, source_key, key, settings)
+
+    def create_rerun(db: Session, source_key: str, key: str, settings: Confirmation):
+        if db.scalar(select(Document.id).where(Document.id == key)) is not None:
+            raise failure(409, "重审标识已用于合同原件，请重新打开审查信息。")
         db.execute(insert(Review).from_select(
             ["id", "document_id", "contract_type", "party_a", "party_b", "stance",
              "created_at", "cloud_enabled", "rerun_source_id"],
@@ -34,21 +46,17 @@ def archive_router(engine: Engine) -> APIRouter:
                 literal(settings.cloud_enabled), literal(source_key),
             ).where(Review.id == source_key),
         ).on_conflict_do_nothing(index_elements=[Review.id]))
-        row = db.execute(
-            select(Review, Document).options(defer(Document.original)).join(Document).where(Review.id == key)
-        ).one_or_none()
+        row = db.execute(detail_query(key)).one_or_none()
         if row is None:
             raise failure(404, "找不到原审查记录，请刷新档案。")
-        review, document = row
+        review, document, _ = row
         if review.rerun_source_id != source_key:
             raise failure(409, "重审标识已用于其他记录，请重新打开审查信息。")
-        result = review_detail(review, document)
         try:
             enqueue(db, key)
         except QueueFull as error:
             raise failure(503, "本机审查队列已满，请稍后重试。") from error
-        db.commit()
-        return result
+        return review_detail(review, document, True)
 
     @router.get("/archive")
     def list_archive(
@@ -58,7 +66,11 @@ def archive_router(engine: Engine) -> APIRouter:
         risk: Literal["high", "medium", "low", "unavailable"] | None = None,
         sort: Literal["time", "score", "pending"] = "time",
     ):
-        query = select(Review, Document.filename).join(Document)
+        query = (
+            select(Review, Document.filename, Workflow.review_id.is_not(None))
+            .join(Document, Review.document_id == Document.id)
+            .outerjoin(Workflow, Workflow.review_id == Review.id)
+        )
         if name.strip():
             query = query.where(Document.filename.contains(name.strip(), autoescape=True))
         if contract_type is not None:
@@ -71,7 +83,7 @@ def archive_router(engine: Engine) -> APIRouter:
         if metric is not None:
             query = query.order_by(metric.desc().nulls_last())
         rows = db.execute(query.order_by(Review.created_at.desc(), Review.id.desc()))
-        return [review_summary(review, filename) for review, filename in rows]
+        return [review_summary(*row) for row in rows]
 
     @router.delete("/reviews/{review_id}")
     def remove(review_id: UUID, db: Database):

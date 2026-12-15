@@ -107,6 +107,7 @@ def test_retry_preserves_completed_steps_and_returns_local_result(tmp_path):
         assert failed["status"] == "failed"
         assert failed["completed"] == 1
         assert failed["nodes"]["document"]["status"] == "completed"
+        assert failed["result_available"]
         assert failed["nodes"]["result"]["status"] == "failed"
         assert client.put(f"{url}/retries/2").status_code == 200
         stream = events(client.get(f"{url}/events", headers={"Last-Event-ID": str(failed["sequence"])}))
@@ -166,6 +167,8 @@ def test_rerun_has_independent_workflow_and_delete_clears_events(tmp_path):
     with TestClient(create_app(db), base_url="http://127.0.0.1") as client:
         source, _ = confirm(client)
         original = source.rsplit("/", 1)[0]
+        old_result = events(client.get(f"{source}/events"))
+        assert old_result[-1][1]["result_available"]
         review_id = uuid4()
         rerun = f"{original}/reruns/{review_id}"
         assert client.put(rerun, json=SETTINGS | {"stance": "party_b"}).status_code == 200
@@ -176,7 +179,7 @@ def test_rerun_has_independent_workflow_and_delete_clears_events(tmp_path):
         assert client.delete(f"/api/reviews/{review_id}").status_code == 200
         assert client.get(job).status_code == 404
         assert client.get(f"{job}/events").status_code == 404
-        assert events(client.get(f"{source}/events"))[-1][1]["status"] == "partial"
+        assert events(client.get(f"{source}/events")) == old_result
 
 
 
@@ -202,3 +205,28 @@ def test_running_task_can_retry_after_service_shutdown(tmp_path):
         assert interrupted["nodes"]["document"]["status"] == "failed"
         assert restarted.put(f"{url}/retries/2").status_code == 200
         assert events(restarted.get(f"{url}/events"))[-1][1]["status"] == "partial"
+
+
+def test_second_service_cannot_recover_an_active_worker_job(tmp_path):
+    import sys
+    from threading import Event
+
+    import pytest
+
+    started = Event()
+
+    def command(_database, _review_id, _node):
+        started.set()
+        return [sys.executable, "-c", "import time; time.sleep(30)"]
+
+    database = tmp_path / "shared.sqlite3"
+    migrate(database)
+    with TestClient(create_app(database, workflow_command=command), base_url="http://127.0.0.1") as active:
+        url, _ = confirm(active)
+        assert started.wait(5)
+        with pytest.raises(RuntimeError, match="本机审查服务"):
+            with TestClient(create_app(database), base_url="http://127.0.0.1"):
+                pass
+        assert active.get(url).json()["status"] == "running"
+    with TestClient(create_app(database), base_url="http://127.0.0.1") as restarted:
+        assert restarted.get(url).json()["status"] == "failed"

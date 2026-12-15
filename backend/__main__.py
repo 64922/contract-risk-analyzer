@@ -4,7 +4,6 @@ from pathlib import Path
 import uvicorn
 
 from backend.app import create_app
-from backend.database import migrate
 
 
 def main() -> None:
@@ -19,8 +18,11 @@ def main() -> None:
     if web_root and not (web_root / "index.html").is_file():
         parser.error("请先在 frontend 目录运行 pnpm build，或使用 --api-only")
     database = args.storage_root / "runtime" / "contracts.sqlite3"
-    migrate(database)
-    uvicorn.run(create_app(database, web_root), host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False)
+    uvicorn.run(
+        create_app(database, web_root, migrate_schema=True),
+        host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False,
+        timeout_graceful_shutdown=2,
+    )
 
 
 if __name__ == "__main__":

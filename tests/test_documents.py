@@ -17,6 +17,48 @@ def upload(client, name, data):
     )
 
 
+def test_upload_rejects_overload_before_receiving_body(tmp_path):
+    import asyncio
+
+    import httpx
+
+    database = tmp_path / "uploads.sqlite3"
+    migrate(database)
+    app = create_app(database)
+
+    async def exercise():
+        headers = {"X-Contract-Filename": "contract.txt", "Content-Type": "application/octet-stream"}
+        buffering = [asyncio.Event(), asyncio.Event()]
+        release = asyncio.Event()
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+            async def held_body(entered):
+                entered.set()
+                await release.wait()
+                yield BODY.encode()
+
+            rejected_body_read = False
+
+            async def rejected_body():
+                nonlocal rejected_body_read
+                rejected_body_read = True
+                yield BODY.encode()
+
+            active = [asyncio.create_task(client.post("/api/documents", headers=headers, content=held_body(entered)))
+                      for entered in buffering]
+            try:
+                await asyncio.gather(*(asyncio.wait_for(entered.wait(), 5) for entered in buffering))
+                rejected = await client.post("/api/documents", headers=headers, content=rejected_body())
+                assert rejected.status_code == 503
+                assert rejected.json()["detail"]["retryable"]
+                assert not rejected_body_read
+            finally:
+                release.set()
+                accepted = await asyncio.gather(*active)
+            assert [response.status_code for response in accepted] == [201, 201]
+
+    asyncio.run(exercise())
+
+
 def test_txt_is_previewed_confirmed_and_read_after_restart(tmp_path):
     db = tmp_path / "contract.sqlite3"
     migrate(db)
@@ -27,7 +69,7 @@ def test_txt_is_previewed_confirmed_and_read_after_restart(tmp_path):
         assert document["body"] == BODY
         assert document["filename"] == "测试合同.TXT"
         assert document["suggested_parties"] == ["测试采购方", "测试供货方"]
-        assert client.get("/api/reviews").json() == {"total": 0, "recent": []}
+        assert client.get("/api/reviews").json() == {"total": 0, "recent": [], "pending_count": None, "high_count": None}
         settings = {"contract_type": "service", "parties": ["测试委托方", "测试服务方"], "stance": "party_a"}
         url = f'/api/documents/{document["id"]}/confirmation'
         response = client.put(url, json=settings)
@@ -64,7 +106,7 @@ def test_invalid_uploads_never_create_reviews(tmp_path):
             assert response.status_code == status
             details = response.json()["detail"]
             assert details["message"] and details["retryable"] and details["trace_id"]
-        assert client.get("/api/reviews").json() == {"total": 0, "recent": []}
+        assert client.get("/api/reviews").json() == {"total": 0, "recent": [], "pending_count": None, "high_count": None}
         response = upload(client, "测试合同.txt", BODY.encode("gb18030"))
         assert response.status_code == 201
         assert response.json()["body"] == BODY
