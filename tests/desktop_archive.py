@@ -22,7 +22,7 @@ def run(storage: Path):
         })
         page.get_by_label("合同类型").select_option("sale")
         page.get_by_role("button", name="确认并保存").click()
-        expect(page.get_by_text("合同已保存")).to_be_visible()
+        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
         page.get_by_role("button", name="返回工作台").click()
         expect(page.get_by_role("button", name=f"{title} TXT 已保存")).to_be_visible()
         expect(page.locator(".stat").filter(has_text="本机已保存")).to_contain_text("1")
@@ -49,7 +49,7 @@ def run(storage: Path):
             "contract_type": "service", "parties": ["重新确认的甲方", "测试供货方"],
             "stance": "party_b", "cloud_enabled": False,
         }
-        expect(page.get_by_text("合同已保存")).to_be_visible()
+        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
         page.get_by_role("button", name="返回合同档案").click()
 
         rows = page.get_by_role("row").filter(has_text=title)

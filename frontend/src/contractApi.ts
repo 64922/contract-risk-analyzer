@@ -83,7 +83,7 @@ function reviewList(value: unknown): value is ReviewList {
   && value.recent.every(savedSummary)
 }
 
-async function request<T>(path: string, valid: (value: unknown)=>value is T, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, valid: (value: unknown)=>value is T, options?: RequestInit): Promise<T> {
  let response: Response
  try {
   response = await fetch('/api' + path, options)
@@ -115,7 +115,7 @@ export const saveConfirmation = (id: string, settings: Confirmation) =>
  })
 
 export const listSaved = (signal: AbortSignal) => request('/reviews', reviewList, {signal})
-export const readReview = (id: string) => request(`/reviews/${id}`, savedReview(id))
+export const readReview = (id: string, signal?: AbortSignal) => request(`/reviews/${id}`, savedReview(id), {signal})
 
 type ArchiveFilters = {name:string, contract_type:string, risk:string, sort:string}
 

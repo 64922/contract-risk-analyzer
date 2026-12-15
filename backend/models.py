@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -31,3 +31,21 @@ class Review(Base):
     score: Mapped[int | None] = mapped_column(Integer)
     pending_count: Mapped[int | None] = mapped_column(Integer)
     rerun_source_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class Workflow(Base):
+    __tablename__ = "review_workflows"
+    __table_args__ = (Index("ix_review_workflows_queue", "status", "queued_at"),)
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))
+    queued_at: Mapped[str] = mapped_column(String(32))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class WorkflowEvent(Base):
+    __tablename__ = "review_workflow_events"
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("review_workflows.review_id", ondelete="CASCADE"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(primary_key=True)
+    snapshot: Mapped[dict] = mapped_column(JSON)
