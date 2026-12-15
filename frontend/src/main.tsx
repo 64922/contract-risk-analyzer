@@ -130,7 +130,8 @@ function Home(){
    const document=await readReview(id)
    if(!current())return
    if(again){
-    setImported({document,settings:document,saved:false,rerunId:crypto.randomUUID(),returnPage})
+    const {contract_type,parties,stance,cloud_enabled}=document
+    setImported({document,settings:{contract_type,parties,stance,cloud_enabled},saved:false,rerunId:crypto.randomUUID(),returnPage})
     go('confirm')
    }else showSaved(document,returnPage)
   })

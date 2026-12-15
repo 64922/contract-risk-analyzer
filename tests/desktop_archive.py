@@ -43,7 +43,12 @@ def run(storage: Path):
         page.get_by_label("合同类型").select_option("service")
         page.get_by_label("甲方", exact=True).fill("重新确认的甲方")
         page.get_by_role("button", name="乙方 服务方").click()
-        page.get_by_role("button", name="确认并保存").click()
+        with page.expect_request("**/api/reviews/*/reruns/*") as submitted:
+            page.get_by_role("button", name="确认并保存").click()
+        assert submitted.value.post_data_json == {
+            "contract_type": "service", "parties": ["重新确认的甲方", "测试供货方"],
+            "stance": "party_b", "cloud_enabled": False,
+        }
         expect(page.get_by_text("合同已保存")).to_be_visible()
         page.get_by_role("button", name="返回合同档案").click()
 
