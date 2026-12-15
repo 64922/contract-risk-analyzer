@@ -84,9 +84,44 @@ def run(storage: Path):
                 page.set_viewport_size({"width": width, "height": height})
                 assert page.evaluate("document.documentElement.scrollWidth") <= width
                 page.screenshot(path=storage / f"txt-confirm-{width}.png")
-            page.get_by_role("button", name="确认并保存").click()
-            expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
-            expect(page.get_by_text("合同已保存")).to_be_visible()
+            with page.expect_response("**/workflow/events") as progress:
+                page.get_by_role("button", name="确认并保存").click()
+            assert progress.value.headers["content-type"].startswith("text/event-stream")
+            expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
+            scan_url = page.url
+            assert "#scan/" in scan_url
+            # 刷新时暂缓快照接口，验证恢复后的节点与输出来自真实 SSE 重放。
+            held = []
+            page.route("**/workflow", held.append, times=1)
+            page.reload()
+            expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
+            assert page.url == scan_url
+            page.locator("summary").filter(has_text="文档解析").click()
+            expect(page.get_by_text("已校验", exact=False)).to_be_visible()
+            assert "ms" in page.locator("summary").filter(has_text="文档解析").inner_text()
+            page.locator("summary").filter(has_text="风险规则").click()
+            expect(page.get_by_text("本地风险规则尚未接入。")).to_be_visible()
+            for width, height in ((1280, 720), (1366, 768), (1920, 1080)):
+                page.set_viewport_size({"width": width, "height": height})
+                assert page.evaluate("document.documentElement.scrollWidth") <= width
+                expect(page.get_by_role("button", name="查看本地结果")).to_be_visible()
+                page.wait_for_function("""() => {
+                    const graph = document.querySelector('.graph').getBoundingClientRect()
+                    const nodes = [...document.querySelectorAll('.graph .react-flow__node')]
+                    return nodes.length === 8 && nodes.every(node => {
+                        const box = node.getBoundingClientRect()
+                        return box.left >= graph.left - 1 && box.right <= graph.right + 1
+                            && box.top >= graph.top - 1 && box.bottom <= graph.bottom + 1
+                    })
+                }""")
+                page.screenshot(path=storage / f"workflow-{width}.png", full_page=True)
+            assert held
+            held[0].continue_()
+            page.get_by_role("button", name="查看本地结果").click()
+            expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
+            expect(page.get_by_text("尚无风险审查结果。")).to_be_visible()
+            page.reload()
+            expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
             assert not errors, errors
             page.close()
         with service(storage) as url:

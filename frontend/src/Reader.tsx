@@ -101,7 +101,7 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
    </div>
    {resize(false)}
    <div className="sheet inspector">
-    {imported?<p>尚未运行审查。</p>:<>
+    {imported?<p>尚无风险审查结果。</p>:<>
     <div className="choices">{['风险审查','要素透视','AI 问答'].map((n,i)=><button key={n} aria-pressed={tab===i} onClick={()=>{switchTab(i);view(false)}}>{n}</button>)}</div>
     {tab===0&&<>
      <details className="scorebox"><summary><strong>{score}</strong> 综合风险指数　/ 100</summary>

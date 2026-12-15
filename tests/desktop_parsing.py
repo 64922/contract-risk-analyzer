@@ -31,7 +31,7 @@ def run(storage: Path):
             page.get_by_label("甲方", exact=True).fill("甲方测试")
             page.get_by_label("乙方", exact=True).fill("乙方测试")
             page.get_by_role("button", name="确认并保存").click()
-            page.get_by_role("button", name="查看正文", exact=True).click()
+            page.get_by_role("button", name="查看本地结果", exact=True).click()
             expected = page.locator(".paragraph").filter(has_text=quote)
             expect(expected).to_be_visible()
             expect(expected.locator("span")).to_have_text(quote)

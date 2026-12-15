@@ -7,7 +7,7 @@ import {Art} from './Art'
 import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
-import {Confirm,Scan} from './Flow'
+import {Confirm,Scan,ScanReview} from './Flow'
 import {fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
@@ -29,7 +29,11 @@ type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'er
 
 function Home(){
  const mode='C'
- const [page,setPage]=useState(pages.includes(location.hash.slice(1))?location.hash.slice(1):'home')
+ const [initialPage,initialReview]=location.hash.slice(1).split('/')
+ const [page,setPage]=useState(pages.includes(initialPage)?initialPage:'home')
+ const [reviewRoute,setReviewRoute]=useState(
+  location.protocol!=='file:'&&['scan','reader'].includes(initialPage)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null,
+ )
  const [collapsed,collapse]=useState(false)
  const [cloud,setCloud]=useState(true)
  const [tasks,save]=useState(()=>[0,1,2].map(i=>create(i,3-i)))
@@ -37,6 +41,7 @@ function Home(){
  const [task,set]=useState(tasks[0])
  const [selected,select]=useState(0)
  const [imported,setImported]=useState<Imported|null>(null)
+ const [reviewRestore,setReviewRestore]=useState({attempt:0,error:''})
  const [savedList,setSavedList]=useState<SavedList>({status:'loading'})
  const [listAttempt,setListAttempt]=useState(0)
  const [pending,setPending]=useState(false)
@@ -46,10 +51,11 @@ function Home(){
  const savedReviews=savedList.status==='ready'?savedList.data.recent:[]
  const riskKeys:Record<string,string>={高:'high',中:'medium',低:'low'}
  const recent=savedReviews.filter(row=>!filter||row.risk_level===riskKeys[filter])
- const go=(v:string)=>{
+ const go=(v:string,reviewId:string|null=null)=>{
   activeImport.current=null
   setPending(false)
-  location.replace('#'+v)
+  location.replace('#'+v+(reviewId?'/'+reviewId:''))
+  setReviewRoute(reviewId)
   setPage(v)
   window.scrollTo(0,0)
  }
@@ -66,6 +72,19 @@ function Home(){
   })
   return ()=>controller.abort()
  },[page,offlinePreview,listAttempt])
+ const routeDocument=imported?.saved&&imported.document.id===reviewRoute?imported.document:null
+ const {attempt:restoreAttempt}=reviewRestore
+ useEffect(()=>{
+  if(!reviewRoute||routeDocument)return
+  const controller=new AbortController()
+  setReviewRestore({attempt:restoreAttempt,error:''})
+  void readReview(reviewRoute,controller.signal).then(document=>{
+   if(!controller.signal.aborted)setImported({document,settings:document,saved:true})
+  }).catch(error=>{
+   if(!controller.signal.aborted)setReviewRestore({attempt:restoreAttempt,error:error.message})
+  })
+  return ()=>controller.abort()
+ },[reviewRoute,routeDocument,restoreAttempt])
  function open(t:Task,again=false){
   setImported(null)
   set(again?{...t,cloud,decisions:[0,0,0]}:t)
@@ -142,7 +161,10 @@ function Home(){
   void runImport('无法保存合同',async current=>{
    const {document,settings,rerunId,returnPage}=imported
    const saved=rerunId?await rerunReview(document.id,rerunId,settings):await saveConfirmation(document.id,settings)
-   if(current())showSaved(saved,returnPage)
+   if(current()){
+    setImported({document:saved,settings:saved,saved:true,returnPage})
+    go('scan',saved.id)
+   }
   })
  }
  return <div className={'app C desktop '+(collapsed?'compact':'')}>
@@ -159,12 +181,20 @@ function Home(){
    </header>
    {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
     ...imported.document,settings:imported.settings,saved:imported.saved,pending,
-    openReader:()=>go('reader'),
+    openReader:()=>go('reader',imported.saved?imported.document.id:null),
     returnLabel:imported.returnPage==='archive'?'返回合同档案':undefined,
     update:settings=>setImported({...imported,settings}),
    }:undefined}/>}
-   {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
-   {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
+   {page==='scan'&&(reviewRoute
+    ?<ScanReview key={reviewRoute} id={reviewRoute} filename={routeDocument?.filename} settings={routeDocument??undefined}
+      back={()=>go(imported?.returnPage??'home')} backLabel={imported?.returnPage==='archive'?'返回合同档案':'返回工作台'}
+      finish={()=>go('reader',reviewRoute)}/>
+    :<Scan task={task} cancel={()=>go('home')} finish={finish}/>)}
+   {page==='reader'&&reviewRoute&&!routeDocument&&<div className="bar">
+    {reviewRestore.error?<><span role="alert">{reviewRestore.error}</span><button onClick={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}>重试</button></>:<span role="status">正在读取合同…</span>}
+    <button onClick={()=>go('home')}>返回工作台</button>
+   </div>}
+   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
    {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}

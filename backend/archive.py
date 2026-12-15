@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, defer
 
 from backend.documents import Confirmation, failure, review_detail, review_summary
 from backend.models import Document, Review
+from backend.workflow import QueueFull, enqueue
 
 
 def archive_router(engine: Engine) -> APIRouter:
@@ -42,6 +43,10 @@ def archive_router(engine: Engine) -> APIRouter:
         if review.rerun_source_id != source_key:
             raise failure(409, "重审标识已用于其他记录，请重新打开审查信息。")
         result = review_detail(review, document)
+        try:
+            enqueue(db, key)
+        except QueueFull as error:
+            raise failure(503, "本机审查队列已满，请稍后重试。") from error
         db.commit()
         return result
 

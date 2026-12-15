@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend.document_structure import InvalidDocument, text_structure
 from backend.models import Document, Review
+from backend.workflow import QueueFull, enqueue
 
 
 MAX_TEXT_BYTES = 1024 * 1024
@@ -205,6 +206,10 @@ def document_router(engine: Engine) -> APIRouter:
             cloud_enabled=settings.cloud_enabled,
             created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
         ).on_conflict_do_nothing(index_elements=[Review.id]))
+        try:
+            enqueue(db, key)
+        except QueueFull as error:
+            raise failure(503, "本机审查队列已满，请稍后重试。") from error
         db.commit()
         with draft_lock:
             drafts.pop(key, None)
