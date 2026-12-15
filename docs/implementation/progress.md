@@ -8,7 +8,7 @@
 
 ```text
 $implement-spec
-按仓库分批执行规范执行 Spec #1 的第二批。仅处理本批清单，完成审查、验收、交接和本地检查点后停止。
+按仓库分批执行规范继续 Spec #1 的第三批。先核对受阻交接和已锁定的评估产物，完成本批验收后停止。
 ```
 
 若本轮中断，明确指定“继续第 N 批”，先核对集成分支、已合并提交、GitHub 状态、工作树和持久化产物。若会话在另一台机器上且缺少本地开发分支或数据，先恢复相应成果，不能从 main 重做已验收工作。
@@ -19,7 +19,7 @@ $implement-spec
 | --- | --- | --- | --- | --- |
 | 1 | #2、#3、#14 | 已验收 | `checkpoint-01` | [第一批交接](#第一批交接) |
 | 2 | #5、#6、#7 | 已验收 | `checkpoint-02` | [第二批交接](#第二批交接) |
-| 3 | #8、#9、#10 | 未开始 | `checkpoint-03` | — |
+| 3 | #8、#9、#10 | 已验收（恢复轮独立条款召回 77.27%） | `checkpoint-03` | [第三批恢复交接](#第三批恢复交接) |
 | 4 | #11、#12、#13、#18 | 未开始 | `checkpoint-04` | — |
 | 5 | #4、#15、#16、#17、#20 | 未开始 | `checkpoint-05` | — |
 | 6 | #19、#21 | 未开始 | `checkpoint-06` | — |
@@ -99,3 +99,140 @@ $implement-spec
 三个任务工作树与审查工作树的提交均已核对在集成历史中，工作树干净并已解除关联和移除。测试产物保留在主仓库的 `storage/`。带注释的 `checkpoint-02` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-02^{commit}'` 核验。
 
 第三批仅在用户下一次调用后开始。届时先核对第一批语料版本、隔离结果和 `checkpoint-02` 的祖先关系，再按批次计划串行分配 GPU。
+
+## 第三批交接
+
+2026 年 12 月 15 日在 `codex/integration` 执行第 3 批，起点 `bb979184e277c8ada1911f632854ffec1826d3a2` 对应 `checkpoint-02`。GitHub 原生依赖已核对，#8 和 #9 的前置 #3 已关闭，两项实际训练及重载通过、合入集成分支后才启动 #10。
+
+| Issue | 实现提交 | 合并提交 | 交付行为 |
+| --- | --- | --- | --- |
+| #8 | `ea957da`、`40bc8bf`、`a366687` | `cc9e3c3` | CPU 规则基线及 CUDA BiLSTM-CRF 训练、验证集选取最佳权重和离线重载。 |
+| #9 | `596ac6c` | `a8b292a` | 同一预训练 MacBERT 编码器的 Softmax 与 CRF 输出头，使用相同数据和训练设置完成两组 CUDA 微调。 |
+| #10 | `7eccc48`、`c745224` | `e47174d` | 统一实体评估、七类多标签条款识别及验证集选型锁定。正式独立测试未达标。 |
+
+### 语料与实验
+
+- 原冻结目录及其第一批重建副本均返回 Windows 访问拒绝。用第一批保留的 `storage/tests/01/issue-3/sources/` 离线重建至 `storage/tests/03/recovered/zh-contracts-v2/`。`contract_corpus verify` 重载 219 份，训练、验证、独立测试分别为 75、72、72 份。其 manifest、documents、quality 的 SHA-256 与第一批记录完全一致，文档和条款跨集合近重复候选均为零。独立测试合同来自隔离的仿真家族，程序复核 72/72，真实人工及独立模型复核各为 0/72。
+- Python 3.11.18、PyTorch 2.11.0+cu128、Transformers 4.57.6、scikit-learn 1.8.0 和 safetensors 0.7.0。RTX 4060 Laptop 的总显存为 8188 MiB，驱动 610.88。实验串行使用同一块 GPU，训练随机种子统一为 20261214。无云端推理或付费调用。
+- MacBERT 编码器固定版本为 `a986e004d2a7f2a1c2f5a3edef4e20604a974ed1`。源权重 SHA-256 为 `db0506d985574b80c33eec1cf13bd4c130585568753175871095ca13dbad9e23`，与上游 LFS 元数据一致。模型和分词器的本地缓存位于 `storage/cache/macbert/<版本>/`。[公开 MacBERT 编码器](https://huggingface.co/hfl/chinese-macbert-base/tree/a986e004d2a7f2a1c2f5a3edef4e20604a974ed1)
+- 四组验证集实测及最佳权重见下表。耗时为训练和验证记录的轮次合计，规则行只计 CPU 验证。GPU 峰值使用框架实际分配值，两组 MacBERT 的峰值保留显存均约 1.98 GiB。两组使用 128 字符窗口、32 字符重叠、批大小 8、累积 2、FP16 混合精度及梯度检查点。BiLSTM 的首轮试训发现 cuDNN 展平权重视图不能直接保存，复制独立 CPU 张量后，重新试训和正式训练均顺利保存并重载。
+
+| 运行编号 | 最佳轮次 | 验证集实体 Micro-F1 | 耗时 | 显存峰值 |
+| --- | ---: | ---: | ---: | ---: |
+| `rules-v2` | — | 66.67% | 0.07 秒 | CPU |
+| `bilstm-v2` | 6 / 15 | 88.89% | 16.41 秒 | 98.65 MiB |
+| `batch03-macbert-softmax` | 3 / 6 | 93.33% | 60.43 秒 | 约 1.85 GiB |
+| `batch03-macbert-crf` | 4 / 6 | 92.22% | 100.65 秒 | 约 1.85 GiB |
+
+- 每组的 `storage/experiments/<运行编号>/metrics.json` 记录参数、轮次损失和验证集指标。BiLSTM 另存 `epochs.jsonl`。三组权重位于 `storage/models/<模型>/<运行编号>/`，按表顺序（除规则）SHA-256 为 `0722592556ca31e03baf500113cff4af9177ac11001b3e2cfa59df266ea8c595`、`00188538e950368c20769cdd2018d48e5b38cbbce1db086ed32b12a6e00dcb68`、`f5f7cd0e1fa3e6c92d41783ba0c9cfd2decb56138584bc2f59501544d89e10bf`。三组均在 CPU 上核对重载和 Unicode 原文切片。新样本中 BiLSTM 的主体和金额、Softmax 的主体和比例仍出现语义边界误差。
+
+### 训练复现
+
+在集成工作树根目录使用 `contract-risk` Python 3.11。第一次运行时安装下方依赖，选择新的运行编号，并把公开 MacBERT 源文件放入固定版本的缓存目录。现有复现产物位于上表所列目录。
+
+```powershell
+python -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install transformers==4.57.6 scikit-learn==1.8.0 safetensors==0.7.0
+$storage = "D:/contract-risk-analyzer/storage"
+$dataset = "$storage/tests/03/recovered/zh-contracts-v2"
+$revision = "a986e004d2a7f2a1c2f5a3edef4e20604a974ed1"
+$encoder = "$storage/cache/macbert/$revision"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+$env:CUBLAS_WORKSPACE_CONFIG = ":4096:8"
+python -m contract_nlp rule-baseline --dataset $dataset --storage $storage --run-id replay-rules
+python -m contract_nlp train-bilstm --dataset $dataset --storage $storage --run-id replay-bilstm --device cuda --seed 20261214 --epochs 15 --batch-size 32
+foreach ($head in "softmax","crf") {
+    python -m contract_nlp.train_macbert --dataset $dataset --storage $storage --encoder $encoder --encoder-revision $revision --head $head --run-id "replay-macbert-$head" --epochs 6 --device cuda
+    if ($LASTEXITCODE -ne 0) { throw "$head 训练未通过" }
+}
+```
+
+### 桌面回归
+
+- `pnpm --dir frontend run typecheck`、`pnpm --dir frontend run build` 和 `python frontend/preview.py` 通过。V2 的 12 个视图均通过 1280×720、1366×768、1920×1080。冻结源码包及快照的 58 个 SHA-256 全部一致。与 `checkpoint-02` 比较，前端、定稿、原版桌面测试均无差异。
+- 最终原版 Edge 回归的 `tests/desktop_parsing.py`、`tests/desktop_archive.py`、`tests/desktop_import.py` 均通过。截图和日志位于 `storage/tests/03/final-desktop/`。此前在 `checkpoint-02` 与集成工作树均复现 TXT 进度页从大窗口切至 1280×720 后的节点裁切，断言在 30 秒后超时。失败时容器右边界约为 937 px、最右节点约为 1306 px。原始断言和超时未经修改，诊断截图见 `storage/tests/03/desktop/diagnostic.png`。最终三档原版回归通过，保留本次发现作为已存在的偶发问题。
+- Vite 报既有依赖模块指令及分块大小提示。暂无独立 precheck 或 lint，未涉及数据库 schema、数据迁移或演示库写入。
+
+### 双轴代码审查
+
+- 对 `checkpoint-02...e47174d` 分别审查工程规范与 Spec。修复提交 `42b004f` 统一 MacBERT 运行编号和 Git 提交解析，核验正式训练报告的完整轮次、最佳轮次及同编码器的可比配置。独立评估在读取测试集前取得每次运行的进程锁，发布前重新核验数据和模型摘要，并原子生成完整报告。已验证异常退出会释放进程锁。
+- 条款结果保留规则、语义模型及扩展规则来源，同时保留同段多类和内含实体。回归覆盖唯一位置配对、篡改锁记录、训练记录不完整、两组参数不一致、重复评估、输入在执行中被替换和不覆盖已有报告。BiLSTM 实验文档改用实际验收的 15 轮。
+
+### 正式独立评估
+
+技术代码和评估源码锁定于 `c70f9cda6d2637a12779d4be3eef2e20229c6908`。先在训练集拟合字符 TF-IDF 与七个逻辑回归分类器，再比较验证集候选。规则与分类器并集、阈值 0.5 的验证集召回率为 100.00%（504/504），精确率 75.00%，F1 85.71%。实体模型按验证集严格 Micro-F1 选中 MacBERT + Softmax。实体输入统一使用金标条款分段，条款识别从完整原文逐行分段后以字符位置精确匹配标准条款 ID 和类别。训练、选型和规则调整未使用独立测试原文或明细标注。
+
+按 [评估文档](../nlp-evaluation.md) 使用已有三组正式权重，`lock` 的运行编号为 `batch03-final-evaluation`，设备为 CPU 双线程。核对锁摘要后仅运行一次正式评估。
+
+```powershell
+$storage = "D:/contract-risk-analyzer/storage"
+$dataset = "$storage/tests/03/recovered/zh-contracts-v2"
+$locked = "50780a199ccaed9ce6357c3401a5ace4ad6b724d0f8749a6e7ffc3d5f67c3b3e"
+python -m contract_nlp.evaluation evaluate --dataset $dataset --storage $storage --run-id batch03-final-evaluation --lock-sha256 $locked
+```
+
+已存在的正式报告不会被覆盖。命令实际退出码为 2。全部指标、分类和合同类型分组见 `storage/experiments/batch03-final-evaluation/test.json`，SHA-256 为 `b563d498a50ff0c6122c8db1b426dbdf0515fe7b20b50f20e64997031691c2da`。同目录的 `validation.json` SHA-256 为 `33aa975da81027cf667ad909af8ac50e898b896432fed3884f1cbbf34d8add67`，`clause-model.json` SHA-256 为 `65f7074f628b8248373EAFC5C970BD2540E2FBE18A039D8ACD537AA4C80CA818`。审查前的 `storage/experiments/batch03-evaluation/` 为验证集试跑记录，未运行独立测试。
+
+| 实体方法 | 精确率 | 召回率 | 严格 Micro-F1 | 平均每份合同 |
+| --- | ---: | ---: | ---: | ---: |
+| 规则基线 | 100.00% | 50.00% | 66.67% | 0.10 ms |
+| BiLSTM-CRF | 86.11% | 75.35% | 80.37% | 15.09 ms |
+| MacBERT + Softmax | 95.64% | 87.50% | 91.39% | 490.98 ms |
+| MacBERT + CRF | 95.24% | 83.33% | 88.89% | 514.93 ms |
+
+独立测试有 72 份合同和 576 个标准实体。关键条款唯一配对命中 316/528，精确率 81.44%，召回率 **59.85%**，F1 69.00%。距离 65% 底线约 5.15 个百分点。阶段验收受阻。
+
+### 集成测试与归档状态
+
+- 集成分支运行 `python -m pytest -p no:cacheprovider --basetemp D:/contract-risk-analyzer/storage/tests/03/pytest-final`，69 项全部通过，仅有既有 Starlette 弃用提示。日志为 `storage/tests/03/logs/pytest-final.log`。`python -m pip check` 和 `git -c core.whitespace=cr-at-eol diff --check checkpoint-02...HEAD` 均通过。审查修复由 `c70f9cd` 合入。最终桌面测试见上文。
+- 按执行规范保留本次失败报告，提交受阻交接作为本地 Git 恢复点。未创建 `checkpoint-03`，最近验收标签仍为 `checkpoint-02`。GitHub 回读确认父任务 #1 及 #8、#9、#10 均开放，本轮未留言、关闭或推送。
+- 四个已合并的临时工作树经核对干净，已解除关联并移除。提交和分支均保留。运行结束后无本轮 GPU 作业，数据、权重、锁和评估产物都保留在主仓库 `storage/`。
+- 第 3 批恢复时复用已验收的训练产物和锁定证据。分析与修改仅使用训练和验证数据。独立测试报告保留原样，不据其中的样本或统计编写规则、选型或调参。第 4 批等待第 3 批通过及用户后续指令。
+
+## 第三批恢复交接
+
+2026 年 12 月 15 日在 `codex/integration` 完成第 3 批恢复轮。第 3 批起点 `bb979184e277c8ada1911f632854ffec1826d3a2` 对应 `checkpoint-02`，恢复起点 `ddea296`。恢复轮只在新的隔离工作树和运行编号中开展 #10 修复，开发诊断、规则、超参比较、选型和正式锁定均未读取独立测试划分；原 `storage/experiments/batch03-final-evaluation/` 的 lock、validation、clause-model 和 test 摘要保持原样（依次为 `50780a199ccaed9ce6357c3401a5ace4ad6b724d0f8749a6e7ffc3d5f67c3b3e`、`33aa975da81027cf667ad909af8ac50e898b896432fed3884f1cbbf34d8add67`、`65f7074f628b8248373eafc5c970bd2540e2fbe18a039d8acd537aa4c80ca818`、`b563d498a50ff0c6122c8db1b426dbdf0515fe7b20b50f20e64997031691c2da`）。
+
+| 提交 | 说明 |
+| --- | --- |
+| `5540015` | 在运行候选前固定第 3 批恢复开发协议：6 个按来源与模板家族隔离的留一家族折、共同对照、分段/分类诊断口径、预声明阈值与选型规则。 |
+| `e85afd3` | 增加开发诊断/比较命令、固定本地 MacBERT 条款向量与七个独立逻辑回归头、条款模型 JSON 与编码器指纹；扩展评估锁与评估入口。 |
+| `44cd231` | 按独立双轴审查修复：条款预测复用已加载编码器、开发缓存按编码器版本与预处理目录隔离并原子写入、开发选型校验协议/清单/编码器/头配置/规则重算/负责人和原报告摘要、诊断分开配对与条款口径并输出未对齐段、补充回归测试。 |
+| `efc7a47` | 合入 #10 关键条款召回恢复候选。 |
+| `522f117` | 合入第三批恢复审查修复，即正式锁定代码提交 `522f117d6971090ccbae9697f7b22fd5bdf068f9`。 |
+
+### 开发诊断与选型
+
+- 开发协议见 [第 3 批恢复开发协议](batch03-recovery-dev.md)。开发折清单 SHA-256 为 `9c6061075715ef975795ee800c755bd0417511d8c6c56d4287cbf60cb2b5d722`；6 个仿真家族各留出完整家族（每折 24 份、168 个标准配对，折内训练 123 份），原验证集为共同对照。3 份官方文本保持训练角色。命令和产物在 `storage/experiments/batch03-recovery-dev-diagnostic-03/`（`diagnostic.json` SHA-256 `97227323d80be72017cb9e6357270a29200318d83e50ddcea2d128c2e05fbb3c`）和 `storage/experiments/batch03-recovery-dev-compare-03/`（`comparison.json` SHA-256 `eab92dcfb9327dc00f3772da7ee199e0eca9f5114c1be02675b8c56ab41a1e2f`）。
+- 原方案复算原验证集仍在摘要 0.5 下得到 504/504 命中、672 个预测配对（精确率 75.00%、召回率 100.00%、F1 85.71%），一致复现旧记录。开发折上逐行分段的标准条款-类别配对覆盖 1008/1008（未覆盖 0）；936 个标准条款中 48 个未逐行对齐，均为 `lease-residential` 和 `sales-equipment` 各 24 份的跨行无标签标题/主体条款段，有标签标准条款跨度 100% 对齐。旧规则并集在家族折的缺口是分类漏检 124、分类误检 192，分段不是主因，因此未构造 B；固定 MacBERT 向量候选已超过开发安全余量，未启用 D。
+- 固定编码器版本 `a986e004d2a7f2a1c2f5a3edef4e20604a974ed1`，源权重 SHA-256 `db0506d985574b80c33eec1cf13bd4c130585568753175871095ca13dbad9e23`，特征为条款文本均值池化并 L2 归一化，缓存在 `storage/cache/clause-features/<版本>/mean-l2-max512/<文本 SHA-256>.npy`（1057 条训练/验证文本）。线性头超参（标准化特征、`C=3.0`、正类权重 6.0、最多 3000 轮、随机种子 20261214）仅在开发折比较后固定，探索记录在 `storage/tests/03/recovery-work/`；阈值只比较预声明的 0.5、0.3、0.2，未使用独立测试。
+- 开发比较按协议选中 `macbert_classifier_0.5`：6 折汇总命中 976/1008，精确率 88.81%，召回率 **96.83%**，F1 92.64%；原规则并集对照为 884/1008，精确率 82.16%，召回率 87.70%，F1 84.84%。6 折中 5 折召回不低于对照，汇总召回和 F1 均高于对照，达到开发安全余量。原验证集共同对照（仅在原始训练划分 75 份上拟合）命中 408/504，精确率 85.71%，召回率 80.95%，F1 83.27%；开发折结果偏乐观，已在交接中披露。错误归纳和脱敏样例见 `storage/tests/03/recovery/dev-error-analysis.md` 与 `.json`。
+
+### 正式锁定与独立评估
+
+- 按 [评估文档](../nlp-evaluation.md) 在集成提交 `522f117` 上使用新运行编号 `batch03-recovery-01` 构建锁定。锁记录 SHA-256 为 `508b4a54f834900772ab43b43d91bff045a1d31d3815867453b2f8d383c86ce6`，验证报告 SHA-256 为 `ec0cf107f3ebe2dd5a0236ef698f4aac14f181fc9b6e27039859bb93bbebf5ca`，条款模型 SHA-256 为 `0dce83b6f5938c7c134db480b22747d0a743ea80e7b776334aa38d11614b36c0`。同一目录保留 `lock.json`、`validation.json`、`clause-model.json` 和 `test.json`；实体三组正式运行编号仍为 `bilstm-v2`、`batch03-macbert-softmax`、`batch03-macbert-crf`，三组权重摘要、训练报告和实体预测结果与旧正式报告一致，原验证集摘要也通过锁定校验。
+- 开发选型记录（含负责人、未查看新独立结果的时点、协议、开发清单、原独立报告保留摘要、编码器/头配置和规则重算）写入锁记录。仅执行一次已锁定独立评估，命令实际退出码为 0（达标）。全部指标、分类和合同类型分组见 `storage/experiments/batch03-recovery-01/test.json`，SHA-256 为 `f75bf362f9c53d8807fa44aaacf98a8c421953e5fd83224691a72e748140843b`。
+
+| 关键条款（独立测试） | 命中 / 标准 / 预测 | 精确率 | 召回率 | F1 |
+| --- | ---: | ---: | ---: | ---: |
+| 总体（72 份，528 个标准配对） | 408 / 528 / 553 | 73.78% | **77.27%** | 75.49% |
+| sales | 168 / 192 / 191 | 87.96% | 87.50% | 87.73% |
+| service | 96 / 168 / 122 | 78.69% | 57.14% | 66.21% |
+| lease | 144 / 168 / 240 | 60.00% | 85.71% | 70.59% |
+
+七类条款：PAYMENT 96/96/96（P 100%、R 100%、F1 100%）；PERFORMANCE 72/72/144（50%、100%、66.67%）；ACCEPTANCE 0/72/25（0%、0%、0%）；BREACH 72/72/72（100%、100%、100%）；CONFIDENTIALITY 48/72/96（50%、66.67%、57.14%）；TERMINATION 48/72/48（100%、66.67%、80%）；DISPUTE 72/72/72（100%、100%、100%）。`passes_recall_floor=true`，分母 528 非零。召回率高于 65% 底线约 12.27 个百分点，低于 80% 努力目标约 2.73 个百分点。实体四组严格 Micro-F1 与旧独立报告完全一致（规则 66.67%、BiLSTM-CRF 80.37%、MacBERT + Softmax 91.39%、MacBERT + CRF 88.89%），选中实体仍为 MacBERT + Softmax。复核范围仍为程序校验和零人工/独立模型复核，局限与验证/测试独立模板家族说明沿用评估文档。
+
+### 恢复轮验收与审查
+
+- 独立双轴审查覆盖 `checkpoint-02...efc7a47` 并重点复看 `5540015`、`e85afd3` 及对原第三批审查修复的影响。修复提交 `44cd231` 经 `522f117` 合入，补齐编码器复用、缓存隔离/原子写入、选型溯源与规则重算、诊断口径分离与未对齐段、负责人/原报告摘要和回归测试。审查确认未发现开发过程读取独立测试或范围蔓延。
+- 集成环境 `contract-risk` Python 3.11.18 运行 `python -m pytest -p no:cacheprovider --basetemp D:/contract-risk-analyzer/storage/tests/03/recovery/pytest-final -q`，94 项全部通过，仅有既有 Starlette 弃用提示；日志 `storage/tests/03/recovery/pytest-final.log`。`python -m pip check` 通过；`git -c core.whitespace=cr-at-eol diff --check checkpoint-02...HEAD` 通过。
+- Node.js v24.15.0、pnpm 11.25.0 下 `corepack pnpm --dir frontend run typecheck`、`corepack pnpm --dir frontend run build` 和 `contract-risk` 的 `python frontend/preview.py` 均通过，12 个 V2 视图全部 OK；日志 `storage/tests/03/recovery/{typecheck,build,preview}.log`。`git diff --exit-code baseline-v2 -- docs/ui-v2` 通过，V2 定稿源码和快照未改动。暂无独立 precheck 或 lint；无 schema 或数据迁移变化。
+- 使用 `contract-risk` 环境 Python 直接运行原版 Edge 回归 `tests/desktop_import.py`、`tests/desktop_parsing.py`、`tests/desktop_archive.py`，均通过，产物位于 `storage/tests/03/recovery/final-desktop/`（`desktop-fglb5we3`、`parsing-vhqb_jos`、`desktop-archive-56jrwost`）；日志为同目录 `desktop_*.log`。早期 `conda run` 包装在服务就绪 0.2 秒探测处触发既有超时，改用该环境 Python 直接执行后原版断言全部通过。
+- 运行结束后无本轮训练或 GPU 作业；已清理第 2 批遗留的空转 pytest 进程。
+
+### 归档状态
+
+2026 年 12 月 15 日在 GitHub 按依赖顺序留言并回读状态：[第 8 项留言](https://github.com/64922/contract-risk-analyzer/issues/8#issuecomment-7729224549)、[第 9 项留言](https://github.com/64922/contract-risk-analyzer/issues/9#issuecomment-7729226019)、[第 10 项留言](https://github.com/64922/contract-risk-analyzer/issues/10#issuecomment-7729227465)，#8、#9、#10 均已关闭；[父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1) 保持开放。代码、标签和检查点仅在本地，未推送。
+
+两个恢复轮工作树（`codex/issue-10-recovery`、`codex/batch-03-recovery-review`）的提交均已在集成历史中，工作树干净并已解除关联和移除；分支保留。旧 `storage/experiments/batch03-final-evaluation/` 保持原样，新锁、报告、日志和开发证据保留在主仓库 `storage/`。带注释的 `checkpoint-03` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-03^{commit}'` 核验。第 4 批须等待用户另行指令，不在此轮启动。
