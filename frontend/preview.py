@@ -115,7 +115,7 @@ with sync_playwright() as pw:
             shot("data")
             click("模型竞技场")
             shot("arena")
-            page.get_by_text("仅显示差异").click()
-            assert page.locator(".tag4").count()==0
+            page.get_by_role("alert").get_by_text("无法连接本机服务", exact=False).wait_for()
+            assert page.get_by_label("仅显示差异").is_disabled()
     assert not errors, errors
     browser.close()

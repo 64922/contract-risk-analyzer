@@ -50,5 +50,8 @@ def migrate(database: Path) -> None:
         with engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
+        from backend.review_risks import backfill_snapshots
+
+        backfill_snapshots(engine)
     finally:
         engine.dispose()

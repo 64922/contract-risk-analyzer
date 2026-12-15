@@ -24,13 +24,38 @@ class Review(Base):
     contract_type: Mapped[str] = mapped_column(String(12))
     party_a: Mapped[str] = mapped_column(String(60))
     party_b: Mapped[str] = mapped_column(String(60))
+    party_a_role: Mapped[str | None] = mapped_column(String(60))
+    party_b_role: Mapped[str | None] = mapped_column(String(60))
     stance: Mapped[str] = mapped_column(String(12))
     created_at: Mapped[str] = mapped_column(String(32))
     cloud_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     risk_level: Mapped[str | None] = mapped_column(String(8))
+    risk_count: Mapped[int | None] = mapped_column(Integer)
+    risk_coverage: Mapped[str | None] = mapped_column(String(8))
     score: Mapped[int | None] = mapped_column(Integer)
     pending_count: Mapped[int | None] = mapped_column(Integer)
     rerun_source_id: Mapped[str | None] = mapped_column(String(36))
+
+
+class ReviewExtraction(Base):
+    __tablename__ = "review_extractions"
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class ReviewRuleRun(Base):
+    __tablename__ = "review_rule_runs"
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class ReviewRiskSnapshot(Base):
+    __tablename__ = "review_risk_snapshots"
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    decisions: Mapped[dict] = mapped_column(JSON)
 
 
 class Workflow(Base):

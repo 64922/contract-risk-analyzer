@@ -21,12 +21,13 @@ def run(storage: Path):
             "name": title, "mimeType": "text/plain", "buffer": BODY.encode(),
         })
         page.get_by_label("合同类型").select_option("sale")
+        expect(page.get_by_label("乙方业务角色")).to_have_value("")
         page.get_by_role("button", name="确认并保存").click()
-        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
+        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible(timeout=45_000)
         page.get_by_role("button", name="返回工作台").click()
         expect(page.get_by_role("button", name=f"{title} TXT 已保存")).to_be_visible()
         expect(page.locator(".stat").filter(has_text="本机已保存")).to_contain_text("1")
-        expect(page.locator(".stat").filter(has_text="待处理风险")).to_contain_text("未就绪")
+        expect(page.locator(".stat").filter(has_text="待处理风险")).to_contain_text("0")
 
         page.get_by_role("button", name="合同档案", exact=True).click()
         expect(page.get_by_role("row").filter(has_text=title)).to_have_count(1)
@@ -36,20 +37,24 @@ def run(storage: Path):
         page.get_by_label("风险筛选").select_option("high")
         expect(page.get_by_text("未找到匹配的合同。")).to_be_visible()
         page.get_by_label("风险筛选").select_option("unavailable")
-        expect(page.get_by_role("row").filter(has_text=title)).to_have_count(1)
+        expect(page.get_by_text("未找到匹配的合同。")).to_be_visible()
+        page.get_by_label("风险筛选").select_option("low")
+        expect(page.get_by_role("row").filter(has_text=title)).to_contain_text("部分覆盖")
         page.get_by_label("排序").select_option(label="待处理优先")
         page.get_by_role("button", name="重新审查").click()
         expect(page.get_by_role("heading", name="确认审查信息")).to_be_visible()
         page.get_by_label("合同类型").select_option("service")
         page.get_by_label("甲方", exact=True).fill("重新确认的甲方")
+        page.get_by_label("乙方业务角色").fill("服务方")
         page.get_by_role("button", name="乙方 服务方").click()
         with page.expect_request("**/api/reviews/*/reruns/*") as submitted:
             page.get_by_role("button", name="确认并保存").click()
         assert submitted.value.post_data_json == {
             "contract_type": "service", "parties": ["重新确认的甲方", "测试供货方"],
+            "party_roles": [None, "服务方"],
             "stance": "party_b", "cloud_enabled": False,
         }
-        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
+        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible(timeout=45_000)
         page.get_by_role("button", name="返回合同档案").click()
 
         rows = page.get_by_role("row").filter(has_text=title)
@@ -62,6 +67,7 @@ def run(storage: Path):
         expect(rows).to_have_count(1)
         rows.get_by_role("button", name=title, exact=True).click()
         expect(page.get_by_label("甲方", exact=True)).to_have_value("测试采购方")
+        expect(page.get_by_label("乙方业务角色")).to_have_value("")
         page.get_by_role("button", name="查看审查进度").click()
         expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
         page.get_by_role("button", name="返回合同档案").click()

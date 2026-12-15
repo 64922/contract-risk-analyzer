@@ -20,14 +20,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def service(storage: Path):
+def service(storage: Path, artifact_root: Path | None = None):
     with socket.socket() as resource:
         resource.bind(("127.0.0.1", 0))
         port = resource.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
+    command = [sys.executable, "-m", "backend", "--storage-root", str(storage), "--port", str(port)]
+    if artifact_root is not None:
+        command += ["--artifact-root", str(artifact_root)]
     with (storage / f"server-{port}.log").open("wb") as log:
         process = subprocess.Popen(
-            [sys.executable, "-m", "backend", "--storage-root", str(storage), "--port", str(port)],
+            command,
             cwd=ROOT,
             stdout=log,
             stderr=subprocess.STDOUT,
@@ -40,7 +43,7 @@ def service(storage: Path):
                 try:
                     with urlopen(url, timeout=0.2):
                         break
-                except URLError:
+                except (URLError, TimeoutError):
                     time.sleep(0.1)
             else:
                 raise RuntimeError(f"本机服务未就绪，详见 {log.name}")
@@ -87,7 +90,8 @@ def run(storage: Path):
             with page.expect_response("**/workflow/events") as progress:
                 page.get_by_role("button", name="确认并保存").click()
             assert progress.value.headers["content-type"].startswith("text/event-stream")
-            expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
+            # 等待文档和结果两个各最多 20 秒的本机节点，以及事件传输。
+            expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible(timeout=45_000)
             scan_url = page.url
             assert "#scan/" in scan_url
             # 快照接口不可用时，仍可通过真实 SSE 重放恢复节点进度。
@@ -104,7 +108,7 @@ def run(storage: Path):
             expect(page.get_by_text("已校验", exact=False)).to_be_visible()
             assert "ms" in page.locator("summary").filter(has_text="文档解析").inner_text()
             page.locator("summary").filter(has_text="风险规则").click()
-            expect(page.get_by_text("本地风险规则尚未接入。")).to_be_visible()
+            expect(page.get_by_text("已执行", exact=False)).to_be_visible()
             for width, height in ((1280, 720), (1366, 768), (1920, 1080)):
                 page.set_viewport_size({"width": width, "height": height})
                 assert page.evaluate("document.documentElement.scrollWidth") <= width
@@ -121,10 +125,10 @@ def run(storage: Path):
                 page.screenshot(path=storage / f"workflow-{width}.png", full_page=True)
             page.get_by_role("button", name="查看本地结果").click()
             expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
-            expect(page.get_by_text("尚无风险审查结果。")).to_be_visible()
+            expect(page.locator(".scorebox summary")).to_contain_text("综合风险指数")
             expect(page.get_by_role("button", name="导出报告（未就绪）")).to_be_disabled()
             page.get_by_role("button", name="要素透视").click()
-            expect(page.get_by_text("要素透视尚未就绪。")).to_be_visible()
+            expect(page.get_by_text("本地模型不可用，请检查已验收的模型文件后重新审查。")).to_be_visible()
             page.reload()
             expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
             assert not errors, errors

@@ -149,8 +149,8 @@ function Home(){
    const document=await readReview(id)
    if(!current())return
    if(again){
-    const {contract_type,parties,stance,cloud_enabled}=document
-    setImported({document,settings:{contract_type,parties,stance,cloud_enabled},saved:false,rerunId:crypto.randomUUID(),returnPage})
+    const {contract_type,parties,party_roles,stance,cloud_enabled}=document
+    setImported({document,settings:{contract_type,parties,stance,cloud_enabled,...(party_roles?.some(Boolean)?{party_roles}:{})},saved:false,rerunId:crypto.randomUUID(),returnPage})
     go('confirm')
    }else showSaved(document,returnPage)
   })
@@ -160,7 +160,11 @@ function Home(){
   if(imported.saved){go(imported.returnPage??'home');return}
   void runImport('无法保存合同',async current=>{
    const {document,settings,rerunId,returnPage}=imported
-   const saved=rerunId?await rerunReview(document.id,rerunId,settings):await saveConfirmation(document.id,settings)
+   const [a,b]=settings.party_roles??[]
+   const confirmation:Confirmation=settings.party_roles
+    ?{...settings,party_roles:[a?.trim()||null,b?.trim()||null]}
+    :settings
+   const saved=rerunId?await rerunReview(document.id,rerunId,confirmation):await saveConfirmation(document.id,confirmation)
    if(current()){
     setImported({document:saved,settings:saved,saved:true,returnPage})
     go('scan',saved.id)
@@ -177,7 +181,7 @@ function Home(){
   <main className={page==='reader'?'wide':''}>
    <header className="flex items-center justify-between">
     <div className="flex items-center gap-3"><button aria-label="切换导航" onClick={()=>collapse(!collapsed)}><PanelLeft size={18}/></button><button onClick={()=>go('home')}>契衡</button> / <b>{titles[pages.indexOf(page)]}</b></div>
-    <div className="flex items-center gap-2"><LockKeyhole size={14}/>{offlinePreview?'本机原型　·　示例数据　 |　模型未连接':'本机工作台　·　模型未连接'}</div>
+    <div className="flex items-center gap-2"><LockKeyhole size={14}/>{offlinePreview?'本机原型　·　示例数据　 |　模型未连接':'本机工作台'}</div>
    </header>
    {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
     ...imported.document,settings:imported.settings,saved:imported.saved,pending,
@@ -196,7 +200,7 @@ function Home(){
     {reviewRestore.error?<><span role="alert">{reviewRestore.error}</span><button onClick={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}>重试</button></>:<span role="status">正在读取合同…</span>}
     <button onClick={()=>go('home')}>返回工作台</button>
    </div>}
-   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
+   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader key={imported?.saved?imported.document.id:task.key} {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
    {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
@@ -249,7 +253,7 @@ function Home(){
       const format=fileFormat(row.filename)
       return <button className="row" disabled={pending} key={row.id}
        aria-label={row.filename+' '+format+' 已保存'} onClick={()=>openSaved(row.id,false,'home')}>
-         <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_level?'已审查':'风险未就绪'}</span>
+         <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_coverage==='reduced'?'本地规则 · 部分覆盖':row.risk_level?'已审查':'风险未就绪'}</span>
          <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>{row.has_workflow?'继续审查':'查看正文'}<ChevronRight size={16}/>
         </button>
      })}

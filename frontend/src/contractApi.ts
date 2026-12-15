@@ -4,6 +4,7 @@ export const reviewStances = ['party_a', 'party_b', 'neutral'] as const
 export type Confirmation = {
  contract_type: typeof contractTypes[number]
  parties: [string, string]
+ party_roles?: [string|null, string|null]
  stance: typeof reviewStances[number]
  cloud_enabled?: boolean
 }
@@ -31,6 +32,8 @@ export type SavedSummary = Confirmation & {
  filename: string
  created_at: string
  risk_level: 'high'|'medium'|'low'|null
+ risk_count: number|null
+ risk_coverage: 'full'|'reduced'|null
  score: number|null
  pending_count: number|null
  has_workflow: boolean
@@ -55,8 +58,11 @@ function savedSummary(value: unknown): value is SavedSummary {
   && (contractTypes as readonly unknown[]).includes(value.contract_type)
   && (reviewStances as readonly unknown[]).includes(value.stance)
   && parties(value.parties) && value.parties.every(nonempty)
+  && (value.party_roles===undefined||Array.isArray(value.party_roles)&&value.party_roles.length===2
+   && value.party_roles.every(role=>role===null||typeof role==='string'&&role.length<=60))
   && typeof value.cloud_enabled==='boolean'
   && (value.risk_level===null||typeof value.risk_level==='string'&&['high','medium','low'].includes(value.risk_level))
+  && metric(value.risk_count) && (value.risk_coverage===null||value.risk_coverage==='full'||value.risk_coverage==='reduced')
   && (value.score===null||typeof value.score==='number'&&Number.isFinite(value.score))
   && typeof value.has_workflow==='boolean' && metric(value.pending_count)
   && typeof value.created_at==='string' && Number.isFinite(Date.parse(value.created_at))

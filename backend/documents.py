@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, defer
 from starlette.concurrency import run_in_threadpool
 
 from backend.document_structure import InvalidDocument, text_structure
-from backend.models import Document, Review, Workflow
+from backend.models import Document, Review, ReviewExtraction, ReviewRuleRun, Workflow
 from backend.workflow import QueueFull, enqueue
 
 
@@ -43,6 +43,7 @@ PartyName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 class Confirmation(BaseModel):
     contract_type: Literal["sale", "service", "lease", "other"]
     parties: tuple[PartyName, PartyName]
+    party_roles: tuple[PartyName | None, PartyName | None] = (None, None)
     stance: Literal["party_a", "party_b", "neutral"]
     cloud_enabled: bool = False
 
@@ -59,10 +60,13 @@ def review_summary(review: Review, filename: str, has_workflow: bool) -> dict:
         "filename": filename,
         "contract_type": review.contract_type,
         "parties": [review.party_a, review.party_b],
+        "party_roles": [review.party_a_role, review.party_b_role],
         "stance": review.stance,
         "created_at": review.created_at,
         "cloud_enabled": review.cloud_enabled,
         "risk_level": review.risk_level,
+        "risk_count": review.risk_count,
+        "risk_coverage": review.risk_coverage,
         "score": review.score,
         "pending_count": review.pending_count,
         "has_workflow": has_workflow,
@@ -235,6 +239,7 @@ def document_router(engine: Engine, drafts: UploadDrafts) -> APIRouter:
                 db.execute(insert(Review).values(
                     id=key, document_id=key, contract_type=settings.contract_type,
                     party_a=settings.parties[0], party_b=settings.parties[1], stance=settings.stance,
+                    party_a_role=settings.party_roles[0], party_b_role=settings.party_roles[1],
                     cloud_enabled=settings.cloud_enabled,
                     created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                 ))
@@ -272,6 +277,34 @@ def document_router(engine: Engine, drafts: UploadDrafts) -> APIRouter:
         if row is None:
             raise failure(404, "找不到审查记录，请返回工作台。")
         return review_detail(*row)
+
+    @router.get("/reviews/{review_id}/extraction")
+    def read_extraction(review_id: UUID, db: Database):
+        key = str(review_id)
+        if db.scalar(select(Review.id).where(Review.id == key)) is None:
+            raise failure(404, "找不到审查记录，请返回工作台。")
+        result = db.get(ReviewExtraction, key)
+        if result is not None:
+            return result.payload
+        workflow = db.get(Workflow, key)
+        if workflow and workflow.status in {"queued", "running", "cancelling"}:
+            return {"status": "pending", "message": "正在提取合同要素与关键条款。"}
+        node = workflow.snapshot["nodes"]["elements"] if workflow else None
+        return {"status": "unavailable", "message": (node and node["summary"]) or "此审查记录尚无提取结果。"}
+
+    @router.get("/reviews/{review_id}/rules")
+    def read_rules(review_id: UUID, db: Database):
+        key = str(review_id)
+        if db.get(Review, key) is None:
+            raise failure(404, "找不到审查记录，请返回工作台。")
+        result = db.get(ReviewRuleRun, key)
+        if result is not None:
+            return result.payload
+        workflow = db.get(Workflow, key)
+        if workflow and workflow.status in {"queued", "running", "cancelling"}:
+            return {"status": "pending", "message": "正在等待本地规则审查。"}
+        node = workflow.snapshot["nodes"]["rules"] if workflow else None
+        return {"status": "unavailable", "message": (node and node["summary"]) or "此审查记录尚无规则结果。"}
 
     @router.get("/documents/{document_id}/original")
     def original(document_id: UUID, db: Database):

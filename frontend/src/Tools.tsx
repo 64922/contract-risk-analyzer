@@ -111,13 +111,15 @@ export function Archive({tasks,remove,open,local}:{
   amount:'未就绪',side:stance[reviewStances.indexOf(row.stance)],
   date:new Date(row.created_at).toLocaleString('zh-CN',{hour12:false}),
   level:row.risk_level?riskOptions.find(([value])=>value===row.risk_level)?.[1].charAt(0):undefined,
-  total:null,done:null,open:(again:boolean)=>local.open(row.id,again),
+  coverage:row.risk_coverage,total:row.risk_count,
+  done:row.risk_count===null||row.pending_count===null?null:row.risk_count-row.pending_count,
+  open:(again:boolean)=>local.open(row.id,again),
  }))):demoItems.map(t=>{
   const {level,findings,pending:todo}=analyze(t)
   return {
    key:String(t.key),title:contracts[t.id][0],format:contracts[t.id][2],
    amount:amounts[t.id],side:stance[t.side],date:t.date,level,total:findings.length,
-   done:findings.length-todo,open:(again:boolean)=>open(t,again),
+   coverage:null,done:findings.length-todo,open:(again:boolean)=>open(t,again),
   }
  })
  const busy=deleting||local?.busy
@@ -134,8 +136,8 @@ export function Archive({tasks,remove,open,local}:{
   <tbody>{items.map(row=><tr key={row.key}>
     <td><button className="link" disabled={busy} onClick={()=>row.open(false)}>{row.title}</button><em>{row.format}</em>　#{local?row.key.slice(0,8):row.key}</td>
     <td>{row.amount}</td><td>{row.side}</td>
-    <td>{row.level?<mark data-level={row.level}>{row.total===null?row.level+'风险':row.level+' · '+row.total+' 项'}</mark>:'未就绪'}</td>
-    <td>{row.done===null?'未就绪':<>{row.done}/{row.total}<progress max={row.total??undefined} value={row.done}/></>}</td><td>{row.date}</td>
+    <td>{row.level?<mark data-level={row.level}>{row.total===null?row.level+'风险':row.level+' · '+row.total+' 项'}{row.coverage==='reduced'?' · 部分覆盖':''}</mark>:'未就绪'}</td>
+    <td>{row.done===null?'未就绪':<>{row.done}/{row.total}{!!row.total&&<progress max={row.total} value={row.done}/>}</>}</td><td>{row.date}</td>
     <td><div className="bar">{pending===row.key?<><button disabled={busy} onClick={()=>{confirm(null);setDeleteError('')}}>取消</button><button disabled={busy} onClick={()=>void removeRow(row.key)}>{deleting?'正在删除…':local?'确认删除':'确认移除示例'}</button></>:<>
     <button disabled={busy} onClick={()=>row.open(true)}>重新审查</button><button disabled={busy} aria-label={'删除'+row.title} onClick={()=>{confirm(row.key);setDeleteError('')}}><Trash2 size={17}/></button></>}</div></td></tr>)}</tbody></table>
   {!loading&&!readError&&!items.length&&<p>{local?(q.trim()||risk||kind?'未找到匹配的合同。':'暂无本机审查记录。'):'未找到合同。刷新页面可恢复全部示例。'}</p>}</div>
