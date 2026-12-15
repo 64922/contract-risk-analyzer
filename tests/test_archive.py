@@ -56,16 +56,21 @@ def test_delete_leaves_other_reviews_and_shared_original_available(tmp_path):
         client.put(f"/api/reviews/{previous['id']}/reruns/{next_key}", json=SETTINGS).raise_for_status()
         unrelated = save(client, "其他合同.txt")
 
+        original = f"/api/documents/{previous['document_id']}/original"
+        assert client.get(original).content == BODY.encode()
+
         deleted = client.delete(f"/api/reviews/{previous['id']}")
         assert deleted.status_code == 200
         assert deleted.json() == {"id": previous["id"]}
         assert client.get(f"/api/reviews/{previous['id']}").status_code == 404
         assert client.get(f"/api/reviews/{next_key}").json()["body"] == BODY
+        assert client.get(original).content == BODY.encode()
         assert client.get(f"/api/reviews/{unrelated['id']}").json() == unrelated
         assert client.get("/api/reviews").json()["total"] == 2
 
         assert client.delete(f"/api/reviews/{next_key}").status_code == 200
         assert client.delete(f"/api/reviews/{next_key}").status_code == 200
+        assert client.get(original).status_code == 404
         assert client.get("/api/reviews").json()["total"] == 1
 
 def test_archive_filters_name_type_and_unavailable_risk_and_matches_home(tmp_path):

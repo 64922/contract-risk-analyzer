@@ -8,10 +8,21 @@ export type Confirmation = {
  cloud_enabled?: boolean
 }
 
+export type ContractSegment = {
+ kind: 'paragraph'|'heading'|'table'
+ chapter: string|null
+ page: number|null
+ paragraph: number|null
+ original: [number,number]
+}
+
+export const fileFormat = (name: string) => name.split('.').pop()?.toUpperCase()
+
 export type UploadedContract = {
  id: string
  filename: string
  body: string
+ parsed: {segments: ContractSegment[]}
  suggested_parties: [string, string]
 }
 
@@ -23,7 +34,7 @@ export type SavedSummary = Confirmation & {
  score: number|null
  pending_count: number|null
 }
-export type SavedReview = SavedSummary & {body: string}
+export type SavedReview = SavedSummary & {body: string,document_id: string,parsed: {segments: ContractSegment[]}}
 export type ReviewList = {total: number, recent: SavedSummary[]}
 
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -47,12 +58,24 @@ function savedSummary(value: unknown): value is SavedSummary {
   && typeof value.created_at==='string' && Number.isFinite(Date.parse(value.created_at))
 }
 
+function parsedBody(value: Record<string, unknown>): boolean {
+ if(!nonempty(value.body)||!object(value.parsed)||!Array.isArray(value.parsed.segments))return false
+ const length=Array.from(value.body).length
+ return value.parsed.segments.length>0&&value.parsed.segments.every(segment=>
+  object(segment)&&['paragraph','heading','table'].includes(String(segment.kind))
+  && (segment.chapter===null||typeof segment.chapter==='string')
+  && [segment.page,segment.paragraph].every(anchor=>anchor===null||typeof anchor==='number'&&Number.isInteger(anchor)&&anchor>0)
+  && Array.isArray(segment.original)&&segment.original.length===2
+  && segment.original.every(Number.isInteger)
+  && segment.original[0]>=0&&segment.original[0]<segment.original[1]&&segment.original[1]<=length)
+}
+
 const savedReview = (id: string) => (value: unknown): value is SavedReview =>
- savedSummary(value) && value.id===id && 'body' in value && nonempty(value.body)
+ savedSummary(value) && value.id===id && 'document_id' in value && identifier(value.document_id) && parsedBody(value)
 
 const uploadedContract = (value: unknown): value is UploadedContract =>
  object(value) && identifier(value.id) && nonempty(value.filename)
- && nonempty(value.body) && parties(value.suggested_parties)
+ && parsedBody(value) && parties(value.suggested_parties)
 
 function reviewList(value: unknown): value is ReviewList {
  return object(value) && typeof value.total==='number' && Number.isSafeInteger(value.total) && value.total>=0

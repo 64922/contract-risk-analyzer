@@ -8,7 +8,7 @@ import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
 import {Confirm,Scan} from './Flow'
-import {listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
+import {fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
 import {Lab} from './Lab'
@@ -20,7 +20,11 @@ const nav = [['工作台',LayoutDashboard],['合同档案',FolderOpen],['知识�
 const pages=['home','archive','library','lab','settings','confirm','scan','reader','edit','report']
 const titles=['工作台','合同档案','知识库','实验中心','系统设置','审查信息','分析进度','审查工作台','修改建议','报告预览']
 type Detail = {title:string,body:string,tag?:string}
-type Imported = {document:UploadedContract|SavedReview,settings:Confirmation,saved:boolean,rerunId?:string,returnPage?:'home'|'archive'}
+type Imported = {settings:Confirmation,returnPage?:'home'|'archive'} & (
+ {document:UploadedContract,saved:false,rerunId?:never}|
+ {document:SavedReview,saved:false,rerunId:string}|
+ {document:SavedReview,saved:true,rerunId?:never}
+)
 type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'error',message:string}
 
 function Home(){
@@ -106,8 +110,8 @@ function Home(){
    }else show({title:file.name,tag:'已选择文件',body:'原型仅检查文件名与大小，未读取或上传正文。请点击下方示例合同体验审查流程。'})
    return
   }
-  if(files.length!==1||!file.size||!/\.txt$/i.test(file.name)){
-   show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的 TXT 合同。'})
+  if(files.length!==1||!file.size||!/[.](pdf|docx|txt)$/i.test(file.name)){
+   show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 合同。'})
    return
   }
   void runImport('无法选择合同',async current=>{
@@ -154,11 +158,12 @@ function Home(){
    </header>
    {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
     ...imported.document,settings:imported.settings,saved:imported.saved,pending,
+    openReader:()=>go('reader'),
     returnLabel:imported.returnPage==='archive'?'返回合同档案':undefined,
     update:settings=>setImported({...imported,settings}),
    }:undefined}/>}
    {page==='scan'&&<Scan task={task} cancel={()=>go('home')} finish={finish}/>}
-   {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'}/>}
+   {(page==='reader'||page==='edit')&&<Reader {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
    {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
    {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
@@ -175,11 +180,11 @@ function Home(){
      <p>识别关键条款，定位风险原文，生成修改建议。</p>
      <div className="actions flex items-center gap-4 flex-wrap">
       <button className="primary" disabled={pending} onClick={()=>input.current?.click()}><Upload size={18}/> {pending?'正在读取合同…':'上传合同'}</button>
-      <span>或拖拽文件至此<br/>{offlinePreview?'文本型 PDF、DOCX、TXT':'中文 TXT'}</span>
+      <span>或拖拽文件至此<br/>文本型 PDF、DOCX、TXT</span>
      </div>
     </div>
    </motion.section>
-   <input hidden type="file" ref={input} accept={offlinePreview?'.txt,.pdf,.docx':'.txt'} onChange={e=>{pick(e.target.files);e.target.value=''}}/>
+   <input hidden type="file" ref={input} accept=".txt,.pdf,.docx" onChange={e=>{pick(e.target.files);e.target.value=''}}/>
    <div className="samples">
     <b>体验示例</b>
     {contracts.map(([title,type,,Icon],i)=><button key={title} onClick={()=>open(create(i,0),true)}>
@@ -208,7 +213,7 @@ function Home(){
       <button onClick={()=>setListAttempt(value=>value+1)}>重试</button>
      </p>}
      {recent.map(row=>{
-      const format=row.filename.split('.').at(-1)?.toUpperCase()
+      const format=fileFormat(row.filename)
       return <button className="row" disabled={pending} key={row.id}
        aria-label={row.filename+' '+format+' 已保存'} onClick={()=>openSaved(row.id,false,'home')}>
          <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_level?'已审查':'风险未就绪'}</span>

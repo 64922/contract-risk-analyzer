@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -13,6 +13,7 @@ class Document(Base):
     filename: Mapped[str] = mapped_column(String(255))
     original: Mapped[bytes] = mapped_column(LargeBinary)
     body: Mapped[str] = mapped_column(Text)
+    parsed: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class Review(Base):

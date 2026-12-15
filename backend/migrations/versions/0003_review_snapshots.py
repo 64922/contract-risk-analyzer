@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 
 revision = "0003_review_snapshots"
-down_revision = "0001_contract_import"
+down_revision = "0002_document_parsing"
 branch_labels = None
 depends_on = None
 

@@ -5,9 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import Engine, delete, literal, select
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
-from backend.documents import Confirmation, failure, review_summary
+from backend.documents import Confirmation, failure, review_detail, review_summary
 from backend.models import Document, Review
 
 
@@ -34,14 +34,14 @@ def archive_router(engine: Engine) -> APIRouter:
             ).where(Review.id == source_key),
         ).on_conflict_do_nothing(index_elements=[Review.id]))
         row = db.execute(
-            select(Review, Document.filename, Document.body).join(Document).where(Review.id == key)
+            select(Review, Document).options(defer(Document.original)).join(Document).where(Review.id == key)
         ).one_or_none()
         if row is None:
             raise failure(404, "找不到原审查记录，请刷新档案。")
-        review, filename, body = row
+        review, document = row
         if review.rerun_source_id != source_key:
             raise failure(409, "重审标识已用于其他记录，请重新打开审查信息。")
-        result = review_summary(review, filename) | {"body": body}
+        result = review_detail(review, document)
         db.commit()
         return result
 

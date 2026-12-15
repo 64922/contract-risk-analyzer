@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Search, Trash2, BookOpen, Cpu, ExternalLink} from 'lucide-react'
 import {analyze,amounts,stance,contracts,type Task} from './samples'
-import {contractTypes,reviewStances,listArchive,deleteReview,type SavedSummary} from './contractApi'
+import {contractTypes,reviewStances,fileFormat,listArchive,deleteReview,type SavedSummary} from './contractApi'
 
 const knowledge=[
  ['审查规则','买卖','PAY-001 · 回款周期','核对付款期限和起算条件。示例中收款方等待 180 日，需确认是否影响资金安排。','付款 回款 账期 资金'],
@@ -107,7 +107,7 @@ export function Archive({tasks,remove,open,local}:{
   (!kind||contractTypes[t.id]===kind)&&analyze(t).level.includes(demoRisk))
  demoItems.sort((a,b)=>sort===0?b.key-a.key:sort===1?analyze(b).score-analyze(a).score:analyze(b).pending-analyze(a).pending)
  const items=local?(loading||readError?[]:records.map(row=>({
-  key:row.id,title:row.filename,format:row.filename.split('.').at(-1)?.toUpperCase(),
+  key:row.id,title:row.filename,format:fileFormat(row.filename),
   amount:'未就绪',side:stance[reviewStances.indexOf(row.stance)],
   date:new Date(row.created_at).toLocaleString('zh-CN',{hour12:false}),
   level:row.risk_level?riskOptions.find(([value])=>value===row.risk_level)?.[1].charAt(0):undefined,
@@ -134,7 +134,7 @@ export function Archive({tasks,remove,open,local}:{
   <tbody>{items.map(row=><tr key={row.key}>
     <td><button className="link" disabled={busy} onClick={()=>row.open(false)}>{row.title}</button><em>{row.format}</em>　#{local?row.key.slice(0,8):row.key}</td>
     <td>{row.amount}</td><td>{row.side}</td>
-    <td><mark data-level={row.level}>{row.level?(row.total===null?row.level+'风险':row.level+' · '+row.total+' 项'):'未就绪'}</mark></td>
+    <td>{row.level?<mark data-level={row.level}>{row.total===null?row.level+'风险':row.level+' · '+row.total+' 项'}</mark>:'未就绪'}</td>
     <td>{row.done===null?'未就绪':<>{row.done}/{row.total}<progress max={row.total??undefined} value={row.done}/></>}</td><td>{row.date}</td>
     <td><div className="bar">{pending===row.key?<><button disabled={busy} onClick={()=>{confirm(null);setDeleteError('')}}>取消</button><button disabled={busy} onClick={()=>void removeRow(row.key)}>{deleting?'正在删除…':local?'确认删除':'确认移除示例'}</button></>:<>
     <button disabled={busy} onClick={()=>row.open(true)}>重新审查</button><button disabled={busy} aria-label={'删除'+row.title} onClick={()=>{confirm(row.key);setDeleteError('')}}><Trash2 size={17}/></button></>}</div></td></tr>)}</tbody></table>

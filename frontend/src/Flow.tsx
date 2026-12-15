@@ -3,7 +3,7 @@ import {ArrowRight, Check, FileText, ShieldCheck} from 'lucide-react'
 import {ReactFlow,Position,Background,useReactFlow,useStore} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {Art} from './Art'
-import {contractTypes,reviewStances,type Confirmation} from './contractApi'
+import {fileFormat,contractTypes,reviewStances,type Confirmation} from './contractApi'
 import {contracts,roles,stance,analyze,numeral,type Task} from './samples'
 
 type Imported = {
@@ -13,6 +13,7 @@ type Imported = {
  saved:boolean
  pending:boolean
  returnLabel?:string
+ openReader:()=>void
  update:(settings:Confirmation)=>void
 }
 
@@ -23,7 +24,7 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
  const side=imported?reviewStances.indexOf(imported.settings.stance):task.side
  const {cloud}=task
  const title=imported?.filename??contracts[id][0]
- const format=imported?'TXT':contracts[id][2]
+ const format=imported?fileFormat(imported.filename):contracts[id][2]
  const locked=imported?.saved||imported?.pending
  return <div className="setup">
   <div className="paper">
@@ -60,6 +61,7 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={imported?imported.settings.cloud_enabled??false:cloud}
     disabled={!!imported} onChange={()=>set({...task,cloud:!cloud})}/></label>
    <p>{imported?'真实合同的云端分析尚未接入。':cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
+   {imported?.saved&&<button onClick={imported.openReader}>查看正文</button>}
    <button className="primary" disabled={imported?.pending||(!imported?.saved&&parties.some(p=>!p.trim()))} onClick={start}>
     {imported?(imported.saved?(imported.returnLabel??'返回工作台'):imported.pending?'正在保存…':'确认并保存'):'开始模拟审查'} <ArrowRight size={18}/>
    </button>
