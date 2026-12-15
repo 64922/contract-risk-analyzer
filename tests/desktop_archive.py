@@ -62,6 +62,8 @@ def run(storage: Path):
         expect(rows).to_have_count(1)
         rows.get_by_role("button", name=title, exact=True).click()
         expect(page.get_by_label("甲方", exact=True)).to_have_value("测试采购方")
+        page.get_by_role("button", name="查看审查进度").click()
+        expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
         page.get_by_role("button", name="返回合同档案").click()
 
         page.get_by_label("合同类型").select_option("service")

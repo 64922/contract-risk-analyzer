@@ -193,8 +193,9 @@ class WorkflowWorker:
                 snapshot = deepcopy(workflow.snapshot)
                 snapshot["nodes"][name].update(status="completed", summary=summary, elapsed_ms=elapsed(started))
                 status = "running"
-                if name == "result":
+                if name == "document":
                     snapshot["result_available"] = True
+                if name == "result":
                     status = "partial" if any(node["status"] == "skipped" for node in snapshot["nodes"].values()) else "completed"
                 publish(db, workflow, snapshot, status)
 

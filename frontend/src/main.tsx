@@ -182,11 +182,13 @@ function Home(){
    {page==='confirm'&&<Confirm task={task} set={set} start={imported?confirmImported:()=>go('scan')} imported={imported?{
     ...imported.document,settings:imported.settings,saved:imported.saved,pending,
     openReader:()=>go('reader',imported.saved?imported.document.id:null),
+    openProgress:imported.saved&&imported.document.has_workflow?()=>go('scan',imported.document.id):undefined,
     returnLabel:imported.returnPage==='archive'?'返回合同档案':undefined,
     update:settings=>setImported({...imported,settings}),
    }:undefined}/>}
    {page==='scan'&&(reviewRoute
     ?<ScanReview key={reviewRoute} id={reviewRoute} filename={routeDocument?.filename} settings={routeDocument??undefined}
+      metadataError={reviewRestore.error} retryMetadata={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}
       back={()=>go(imported?.returnPage??'home')} backLabel={imported?.returnPage==='archive'?'返回合同档案':'返回工作台'}
       finish={()=>go('reader',reviewRoute)}/>
     :<Scan task={task} cancel={()=>go('home')} finish={finish}/>)}
@@ -226,8 +228,8 @@ function Home(){
      <h2>审查概览</h2>
      {[
       [offlinePreview?'审查记录':'本机已保存',offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:'—'],
-      ['待处理风险',offlinePreview?data.reduce((sum,r)=>sum+r.pending,0):'未就绪'],
-      ['高风险合同',offlinePreview?data.filter(r=>r.level==='高').length:'未就绪'],
+      ['待处理风险',offlinePreview?data.reduce((sum,r)=>sum+r.pending,0):(savedList.status==='ready'?savedList.data.pending_count:null)??'未就绪'],
+      ['高风险合同',offlinePreview?data.filter(r=>r.level==='高').length:(savedList.status==='ready'?savedList.data.high_count:null)??'未就绪'],
      ].map(([name,value])=><div className="stat" key={name}>
        <span>{name}</span><strong>{value}</strong>
      </div>)}
@@ -248,7 +250,7 @@ function Home(){
       return <button className="row" disabled={pending} key={row.id}
        aria-label={row.filename+' '+format+' 已保存'} onClick={()=>openSaved(row.id,false,'home')}>
          <FileText size={19}/><b>{row.filename}</b><em>{format}</em><span>{row.risk_level?'已审查':'风险未就绪'}</span>
-         <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>查看正文<ChevronRight size={16}/>
+         <mark>已保存</mark><time>{new Date(row.created_at).toLocaleString('zh-CN',{hour12:false})}</time>{row.has_workflow?'继续审查':'查看正文'}<ChevronRight size={16}/>
         </button>
      })}
      {offlinePreview&&tasks.filter(t=>!filter||analyze(t).level===filter).slice(0,3).map(t=>{

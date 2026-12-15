@@ -90,10 +90,14 @@ def run(storage: Path):
             expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
             scan_url = page.url
             assert "#scan/" in scan_url
-            # 刷新时暂缓快照接口，验证恢复后的节点与输出来自真实 SSE 重放。
-            held = []
-            page.route("**/workflow", held.append, times=1)
+            # 快照接口不可用时，仍可通过真实 SSE 重放恢复节点进度。
+            page.route("**/workflow", lambda route: route.fulfill(status=503), times=1)
+            page.route("**/api/reviews/*", lambda route: route.fulfill(status=503), times=1)
             page.reload()
+            expect(page.get_by_role("button", name="重试读取合同")).to_be_visible()
+            expect(page.get_by_text("本地模式", exact=False)).to_have_count(0)
+            page.get_by_role("button", name="重试读取合同").click()
+            expect(page.get_by_text("本地模式", exact=False)).to_be_visible()
             expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
             assert page.url == scan_url
             page.locator("summary").filter(has_text="文档解析").click()
@@ -115,11 +119,12 @@ def run(storage: Path):
                     })
                 }""")
                 page.screenshot(path=storage / f"workflow-{width}.png", full_page=True)
-            assert held
-            held[0].continue_()
             page.get_by_role("button", name="查看本地结果").click()
             expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
             expect(page.get_by_text("尚无风险审查结果。")).to_be_visible()
+            expect(page.get_by_role("button", name="导出报告（未就绪）")).to_be_disabled()
+            page.get_by_role("button", name="要素透视").click()
+            expect(page.get_by_text("要素透视尚未就绪。")).to_be_visible()
             page.reload()
             expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
             assert not errors, errors
@@ -131,6 +136,8 @@ def run(storage: Path):
             expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
             expect(page.get_by_label("甲方", exact=True)).to_have_value("确认后的主体")
 
+            page.get_by_role("button", name="查看审查进度").click()
+            expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()
             page.get_by_role("button", name="返回工作台").click()
             page.locator('input[type="file"]').set_input_files({
                 "name": "延迟保存测试.txt", "mimeType": "application/octet-stream", "buffer": BODY.encode(),

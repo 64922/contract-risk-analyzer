@@ -67,9 +67,9 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  }
  const shown=findings.filter(r=>(!level||level===r.level)&&(!state||state===status[r.state])).sort((a,b)=>sort?a.row-b.row:b.points-a.points)
  return <>
-  <div className="bar readerHead"><b>{title}</b>{imported?<span>已保存 · 合同原文</span>:<>
-   <span>{stance[side]}视角 · {cloud?'增强审查':'仅本地 · 未执行语义核验'} · 已处理 {findings.length-pending}/{findings.length}</span>
-   <button className="primary" onClick={()=>go('report')}><Download size={16}/>导出报告</button></>}</div>
+  <div className="bar readerHead"><b>{title}</b>{imported?<span>已保存 · 合同原文</span>:
+   <span>{stance[side]}视角 · {cloud?'增强审查':'仅本地 · 未执行语义核验'} · 已处理 {findings.length-pending}/{findings.length}</span>}
+   <button className="primary" disabled={!!imported} onClick={()=>go('report')}><Download size={16}/>{imported?'导出报告（未就绪）':'导出报告'}</button></div>
   <div className="reader" ref={container} style={{gridTemplateColumns:left+'px 14px minmax(0,1fr) 14px '+right+'px'}}>
    <div className="index sheet">
     <h3><BookOpen size={16}/>合同目录</h3>
@@ -101,8 +101,8 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
    </div>
    {resize(false)}
    <div className="sheet inspector">
-    {imported?<p>尚无风险审查结果。</p>:<>
     <div className="choices">{['风险审查','要素透视','AI 问答'].map((n,i)=><button key={n} aria-pressed={tab===i} onClick={()=>{switchTab(i);view(false)}}>{n}</button>)}</div>
+    {imported?<p>{['尚无风险审查结果。','要素透视尚未就绪。','合同问答尚未就绪。'][tab]}</p>:<>
     {tab===0&&<>
      <details className="scorebox"><summary><strong>{score}</strong> 综合风险指数　/ 100</summary>
       <p>演示权重 · 每项高 32、中 16、低 6，合计上限 100。处理状态不改变原始评分。</p>

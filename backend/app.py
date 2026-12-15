@@ -11,23 +11,28 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from backend.archive import archive_router
-from backend.database import connect
-from backend.documents import document_router
+from backend.database import connect, migrate, own_worker
+from backend.documents import UploadDrafts, document_router
 from backend.workflow import NODE_TIMEOUT, WorkflowWorker, step_command
 from backend.workflow_api import workflow_router
 
 
 def create_app(
     database: Path, web_root: Path | None = None, *, workflow_command=step_command, workflow_timeout=NODE_TIMEOUT,
+    migrate_schema=False,
 ) -> FastAPI:
     engine = connect(database)
+    drafts = UploadDrafts()
     worker = WorkflowWorker(engine, database, command=workflow_command, timeout=workflow_timeout)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         try:
-            with worker:
-                yield
+            with own_worker(database):
+                if migrate_schema:
+                    migrate(database)
+                with worker:
+                    yield
         finally:
             engine.dispose()
 
@@ -63,9 +68,9 @@ def create_app(
             "retryable": True,
         }}, status_code=503)
 
-    app.include_router(document_router(engine))
+    app.include_router(document_router(engine, drafts))
     app.include_router(workflow_router(worker))
-    app.include_router(archive_router(engine))
+    app.include_router(archive_router(engine, drafts))
     if web_root is not None:
         app.mount("/", StaticFiles(directory=web_root, html=True), name="desktop")
     return app

@@ -1,4 +1,6 @@
+import asyncio
 from collections import OrderedDict
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
@@ -13,18 +15,19 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, case, func, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, defer
 from starlette.concurrency import run_in_threadpool
 
 from backend.document_structure import InvalidDocument, text_structure
-from backend.models import Document, Review
+from backend.models import Document, Review, Workflow
 from backend.workflow import QueueFull, enqueue
 
 
 MAX_TEXT_BYTES = 1024 * 1024
 MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
+UPLOAD_TIMEOUT = 20
 PARSE_TIMEOUT = 20
 PARSERS = BoundedSemaphore(2)
 MEDIA_TYPES = {
@@ -50,7 +53,7 @@ def failure(status: int, message: str) -> HTTPException:
     })
 
 
-def review_summary(review: Review, filename: str) -> dict:
+def review_summary(review: Review, filename: str, has_workflow: bool) -> dict:
     return {
         "id": review.id,
         "filename": filename,
@@ -62,11 +65,12 @@ def review_summary(review: Review, filename: str) -> dict:
         "risk_level": review.risk_level,
         "score": review.score,
         "pending_count": review.pending_count,
+        "has_workflow": has_workflow,
     }
 
 
-def review_detail(review: Review, document: Document) -> dict:
-    return review_summary(review, document.filename) | {
+def review_detail(review: Review, document: Document, has_workflow: bool) -> dict:
+    return review_summary(review, document.filename, has_workflow) | {
         "document_id": document.id,
         "body": document.body,
         "parsed": document.parsed or text_structure(document.body, legacy=True),
@@ -82,8 +86,6 @@ class ContractUpload:
 
 
 def run_parser(data: bytes, format: str) -> dict:
-    if not PARSERS.acquire(blocking=False):
-        raise failure(503, "本机解析繁忙，请稍后重试。")
     try:
         result = subprocess.run(
             [sys.executable, "-m", "backend.parse_document", format],
@@ -95,14 +97,12 @@ def run_parser(data: bytes, format: str) -> dict:
         raise failure(422, "文件解析超时，请拆分或简化后重试。") from error
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         raise failure(422, "无法解析文件正文，请重新选择。") from error
-    finally:
-        PARSERS.release()
     if "error" in parsed:
         raise failure(422, parsed["error"])
     return parsed
 
 
-async def parse_upload(request: Request) -> ContractUpload:
+async def parse_upload(request: Request) -> AsyncIterator[ContractUpload]:
     filename = unquote(request.headers.get("x-contract-filename", ""))
     name, _, format = filename.rpartition(".")
     format = format.lower()
@@ -111,12 +111,25 @@ async def parse_upload(request: Request) -> ContractUpload:
         raise failure(415, "请选择文本型 PDF、DOCX 或 TXT 合同文件。")
     if request.headers.get("content-type") != "application/octet-stream":
         raise failure(415, "请重新选择合同文件。")
+    if not PARSERS.acquire(blocking=False):
+        raise failure(503, "本机解析繁忙，请稍后重试。")
+    try:
+        yield await read_upload(request, filename, format)
+    finally:
+        PARSERS.release()
+
+
+async def read_upload(request: Request, filename: str, format: str) -> ContractUpload:
     limit = MAX_TEXT_BYTES if format == "txt" else MAX_DOCUMENT_BYTES
     data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > limit:
-            raise failure(413, f"请选择不超过 {limit // (1024 * 1024)} MiB 的 {format.upper()} 合同文件。")
-        data.extend(chunk)
+    try:
+        async with asyncio.timeout(UPLOAD_TIMEOUT):
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > limit:
+                    raise failure(413, f"请选择不超过 {limit // (1024 * 1024)} MiB 的 {format.upper()} 合同文件。")
+                data.extend(chunk)
+    except TimeoutError as error:
+        raise failure(408, "读取合同文件超时，请重新选择后重试。") from error
     if not data:
         raise failure(422, "文件为空，请重新选择。")
     if format != "txt":
@@ -125,6 +138,10 @@ async def parse_upload(request: Request) -> ContractUpload:
         original = bytes(data)
         parsed = await run_in_threadpool(run_parser, original, format)
         return ContractUpload(filename, original, parsed["body"], parsed["parsed"])
+    return await run_in_threadpool(parse_text, filename, bytes(data))
+
+
+def parse_text(filename: str, data: bytes) -> ContractUpload:
     if data.startswith((b"%PDF-", b"PK\x03\x04")) or b"\x00" in data:
         raise failure(422, "文件内容不是有效的 TXT 正文。请重新选择。")
     for encoding in ("utf-8-sig", "gb18030"):
@@ -143,18 +160,31 @@ async def parse_upload(request: Request) -> ContractUpload:
         parsed = text_structure(body)
     except InvalidDocument as error:
         raise failure(422, str(error)) from error
-    return ContractUpload(filename=filename, original=bytes(data), body=body, parsed=parsed)
+    return ContractUpload(filename=filename, original=data, body=body, parsed=parsed)
 
 
-def document_router(engine: Engine) -> APIRouter:
+class UploadDrafts:
+    # 草稿只保留在当前进程内，确认和重审在同一把锁下校验标识归属。
+    def __init__(self):
+        self.entries: OrderedDict[str, tuple[float, ContractUpload]] = OrderedDict()
+        self.lock = Lock()
+
+    def expire(self, now: float):
+        while self.entries and next(iter(self.entries.values()))[0] <= now:
+            self.entries.popitem(last=False)
+
+
+def detail_query(key: str):
+    return (
+        select(Review, Document, Workflow.review_id.is_not(None)).options(defer(Document.original))
+        .join(Document, Review.document_id == Document.id)
+        .outerjoin(Workflow, Workflow.review_id == Review.id)
+        .where(Review.id == key)
+    )
+
+
+def document_router(engine: Engine, drafts: UploadDrafts) -> APIRouter:
     router = APIRouter(prefix="/api")
-    # 草稿只保留在当前进程内，确认后才持久化原件与正文。
-    drafts: OrderedDict[str, tuple[float, ContractUpload]] = OrderedDict()
-    draft_lock = Lock()
-
-    def expire_drafts(now: float):
-        while drafts and next(iter(drafts.values()))[0] <= now:
-            drafts.popitem(last=False)
 
     def session():
         with Session(engine) as db:
@@ -170,73 +200,75 @@ def document_router(engine: Engine) -> APIRouter:
         for label in ("甲方", "乙方"):
             match = re.search(rf"^{label}[：:][ \t]*([^\r\n]{{1,60}})", body, re.MULTILINE)
             suggested.append(match[1].strip() if match else "")
-        with draft_lock:
+        with drafts.lock:
             now = monotonic()
-            expire_drafts(now)
-            if len(drafts) >= MAX_DRAFTS:
-                drafts.popitem(last=False)
-            drafts[document_id] = (now + DRAFT_TTL_SECONDS, file)
+            drafts.expire(now)
+            if len(drafts.entries) >= MAX_DRAFTS:
+                drafts.entries.popitem(last=False)
+            drafts.entries[document_id] = (now + DRAFT_TTL_SECONDS, file)
         return {"id": document_id, "filename": filename, "body": body, "parsed": file.parsed, "suggested_parties": suggested}
 
     @router.put("/documents/{document_id}/confirmation")
     def confirm(document_id: UUID, settings: Confirmation, db: Database):
         key = str(document_id)
-        with draft_lock:
-            expire_drafts(monotonic())
-            entry = drafts.get(key)
-        if entry is None:
-            document = db.get(Document, key)
-            review = db.get(Review, key)
-            if document is None or review is None:
-                raise failure(404, "合同草稿已不可用，请返回工作台重新上传。")
-            return review_detail(review, document)
+        with drafts.lock:
+            drafts.expire(monotonic())
+            entry = drafts.entries.get(key)
+            if entry is None:
+                row = db.execute(detail_query(key).where(Review.document_id == key)).one_or_none()
+                if row is None:
+                    raise failure(404, "合同草稿已不可用，请返回工作台重新上传。")
+                return review_detail(*row)
 
-        _, draft = entry
-        db.execute(insert(Document).values(
-            id=key, filename=draft.filename, original=draft.original, body=draft.body, parsed=draft.parsed,
-        ).on_conflict_do_nothing(index_elements=[Document.id]))
-        # 首次确认使用稳定标识，重复请求保留已提交的审查配置。
-        db.execute(insert(Review).values(
-            id=key,
-            document_id=key,
-            contract_type=settings.contract_type,
-            party_a=settings.parties[0],
-            party_b=settings.parties[1],
-            stance=settings.stance,
-            cloud_enabled=settings.cloud_enabled,
-            created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-        ).on_conflict_do_nothing(index_elements=[Review.id]))
-        try:
-            enqueue(db, key)
-        except QueueFull as error:
-            raise failure(503, "本机审查队列已满，请稍后重试。") from error
-        db.commit()
-        with draft_lock:
-            drafts.pop(key, None)
-        document = db.get(Document, key)
-        review = db.get(Review, key)
-        return review_detail(review, document)
+            _, draft = entry
+            with db.begin():
+                db.execute(text("BEGIN IMMEDIATE"))
+                occupied = db.scalar(select(
+                    select(Document.id).where(Document.id == key).exists()
+                    | select(Review.id).where(Review.id == key).exists()
+                ))
+                if occupied:
+                    raise failure(409, "合同标识已被使用，请返回工作台重新上传。")
+                db.execute(insert(Document).values(
+                    id=key, filename=draft.filename, original=draft.original, body=draft.body, parsed=draft.parsed,
+                ))
+                db.execute(insert(Review).values(
+                    id=key, document_id=key, contract_type=settings.contract_type,
+                    party_a=settings.parties[0], party_b=settings.parties[1], stance=settings.stance,
+                    cloud_enabled=settings.cloud_enabled,
+                    created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                ))
+                try:
+                    enqueue(db, key)
+                except QueueFull as error:
+                    raise failure(503, "本机审查队列已满，请稍后重试。") from error
+                result = review_detail(*db.execute(detail_query(key)).one())
+            # 事务失败时保留草稿可供重试，事务成功后同一草稿只能消费一次。
+            drafts.entries.pop(key)
+            return result
 
     @router.get("/reviews")
     def list_reviews(db: Database):
+        db.execute(text("BEGIN"))
+        total, pending_count, high_count = db.execute(select(
+            func.count(Review.id), func.sum(Review.pending_count),
+            func.sum(case((Review.risk_level.is_(None), None), (Review.risk_level == "high", 1), else_=0)),
+        )).one()
         reviews = db.execute(
-            select(Review, Document.filename, func.count().over())
-            .join(Document)
+            select(Review, Document.filename, Workflow.review_id.is_not(None))
+            .join(Document, Review.document_id == Document.id)
+            .outerjoin(Workflow, Workflow.review_id == Review.id)
             .order_by(Review.created_at.desc(), Review.id.desc())
             .limit(3)
-        ).all()
+        )
         return {
-            "total": reviews[0][2] if reviews else 0,
-            "recent": [review_summary(review, filename) for review, filename, _ in reviews],
+            "total": total, "pending_count": pending_count, "high_count": high_count,
+            "recent": [review_summary(*row) for row in reviews],
         }
 
     @router.get("/reviews/{review_id}")
     def read_review(review_id: UUID, db: Database):
-        row = db.execute(
-            select(Review, Document).options(defer(Document.original))
-            .join(Document)
-            .where(Review.id == str(review_id))
-        ).one_or_none()
+        row = db.execute(detail_query(str(review_id))).one_or_none()
         if row is None:
             raise failure(404, "找不到审查记录，请返回工作台。")
         return review_detail(*row)
@@ -244,9 +276,9 @@ def document_router(engine: Engine) -> APIRouter:
     @router.get("/documents/{document_id}/original")
     def original(document_id: UUID, db: Database):
         key = str(document_id)
-        with draft_lock:
-            expire_drafts(monotonic())
-            entry = drafts.get(key)
+        with drafts.lock:
+            drafts.expire(monotonic())
+            entry = drafts.entries.get(key)
         document = entry[1] if entry is not None else db.get(Document, key)
         if document is None:
             raise failure(404, "找不到原件，请重新选择合同文件。")
