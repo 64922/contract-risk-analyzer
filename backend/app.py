@@ -18,6 +18,7 @@ from backend.knowledge_api import knowledge_router
 from backend.lab_api import lab_router
 from backend.qa import QaService
 from backend.qa_api import qa_router
+from backend.report_api import report_router
 from backend.revision_api import revision_router
 from backend.risk_api import risk_router
 from backend.settings_api import settings_router, system_router
@@ -94,6 +95,7 @@ def create_app(
     app.include_router(risk_router(worker))
     app.include_router(agent_router(worker))
     app.include_router(revision_router(worker))
+    app.include_router(report_router(engine))
     app.include_router(qa_router(qa_service))
     app.include_router(lab_router(artifact_root or database.parent))
     app.include_router(knowledge_router(artifact_root or database.parent, embedder=knowledge_embedder))

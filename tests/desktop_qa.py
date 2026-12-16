@@ -252,6 +252,8 @@ def run(storage: Path, artifacts: Path):
             completed = page.locator('.qaMessage[data-status="completed"]').last
             expect(completed).to_be_visible(timeout=120_000)
             expect(completed.locator(".qaAnswer")).to_contain_text("合同金额")
+            expect(completed).to_contain_text("待复核")
+            expect(completed).to_contain_text("请据引文复核模型结论")
             expect(completed.locator(".qaCitationButton").first).to_be_visible()
             expect(completed.locator(".qaKnowledge").first).to_be_visible()
             source = completed.locator(".qaKnowledge").first
@@ -295,6 +297,8 @@ def run(storage: Path, artifacts: Path):
             page.get_by_role("button", name="AI 问答").click()
             expect(page.locator(".qaMessage")).to_have_count(expected_count)
             expect(page.locator(".qaMessage").filter(has_text="已取消")).to_be_visible()
+            expect(page.locator('.qaMessage[data-status="completed"]').last).to_contain_text("待复核")
+            expect(page.locator('.qaMessage[data-status="completed"]').last).to_contain_text("请据引文复核模型结论")
 
             for width, height in ((1280, 720), (1366, 768), (1920, 1080)):
                 page.set_viewport_size({"width": width, "height": height})
@@ -362,6 +366,8 @@ def run(storage: Path, artifacts: Path):
             page.get_by_role("button", name="AI 问答").click()
             expect(page.locator(".qaMessage")).to_have_count(expected_count)
             expect(page.locator('.qaMessage[data-status="completed"]').last).to_contain_text("合同金额")
+            expect(page.locator('.qaMessage[data-status="completed"]').last).to_contain_text("待复核")
+            expect(page.locator('.qaMessage[data-status="completed"]').last).to_contain_text("请据引文复核模型结论")
             expect(page.locator('.qaMessage[data-status="cancelled"]').last).to_contain_text("已取消")
             expect(page.locator('.qaMessage[data-status="failed"]').filter(
                 has_text="DEEPSEEK_API_KEY")).to_be_visible()

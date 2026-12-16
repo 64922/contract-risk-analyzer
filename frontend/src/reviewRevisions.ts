@@ -30,7 +30,7 @@ type Revisions=
 
 const suggestion=(item:unknown,source:string[]):item is Suggestion=>record(item)
  &&span(item,source)&&typeof item.replacement==='string'
-const isBasis=(value:unknown,source:string[]):value is RevisionBasis=>record(value)
+export const isBasis=(value:unknown,source:string[]):value is RevisionBasis=>record(value)
  &&['sufficient','pending_review','insufficient'].includes(String(value.status))
  &&typeof value.sufficient==='boolean'&&typeof value.note==='string'
  &&Array.isArray(value.contract_evidence)
@@ -45,7 +45,7 @@ const isBasis=(value:unknown,source:string[]):value is RevisionBasis=>record(val
  &&record(value.retrieval)&&typeof value.retrieval.status==='string'
  &&(value.retrieval.version===null||typeof value.retrieval.version==='string')
  &&typeof value.retrieval.note==='string'
-const isDraft=(value:unknown,source:string[]):value is RevisionDraft=>record(value)
+export const isDraft=(value:unknown,source:string[]):value is RevisionDraft=>record(value)
  &&typeof value.source==='string'&&typeof value.generated_at==='string'
  &&suggestion(value.suggestion,source)
  &&typeof value.reason==='string'&&typeof value.impact==='string'

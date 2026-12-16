@@ -2,6 +2,24 @@
 
 使用 Python 3.11 的 `contract-risk` 环境。依赖 PyTorch、Transformers 和 scikit-learn。模型均从本地加载。语料、训练配置和模型路径参见[数据文档](contract-corpus.md)和[BiLSTM 实验](bilstm-experiment.md)。运行编号创建后保留原产物。示例使用第 3 批已有权重。
 
+## MacBERT 两组训练
+
+按 [本机模型依赖](../README.md#本机模型)安装验收环境，按[数据文档](contract-corpus.md)准备 `zh-contracts-v2`，将 `$dataset` 指向该数据集，将 `$storage` 指向隔离产物根。公开 MacBERT 编码器采用固定提交 `a986e004d2a7f2a1c2f5a3edef4e20604a974ed1`，源权重 SHA-256 为 `db0506d985574b80c33eec1cf13bd4c130585568753175871095ca13dbad9e23`。把权重、配置和分词器放进下列 `$encoder` 目录。两个训练任务在同一 GPU 上依次运行，每次复现使用新的运行编号。
+
+```powershell
+$revision = 'a986e004d2a7f2a1c2f5a3edef4e20604a974ed1'
+$encoder = Join-Path $storage "cache/macbert/$revision"
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+$env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
+foreach ($head in 'softmax', 'crf') {
+    python -m contract_nlp.train_macbert --dataset $dataset --storage $storage --encoder $encoder --encoder-revision $revision --head $head --run-id "replay-macbert-$head" --epochs 6 --device cuda --seed 20261214
+    if ($LASTEXITCODE -ne 0) { throw "MacBERT $head 训练失败" }
+}
+```
+
+训练使用 128 字符窗口、32 字符重叠、批大小 8、梯度累积 2、FP16 混合精度和梯度检查点，按验证集选最佳轮次。各运行的 `experiments/<运行编号>/metrics.json` 保存逐轮耗时、损失、验证指标和显存，以及本机环境和完整训练参数。以本次训练权重做离线比较时，用新的训练和评测运行编号并生成新锁。正式工作台核对验收锁的固定摘要，继续读取已验收版本。
+
 ## 开发诊断与选型
 
 关键条款的开发诊断与候选比较只读取训练和验证划分，固定协议见[第 3 批恢复开发协议](implementation/batch03-recovery-dev.md)。两个命令均不解析 `test` 划分，也不调用独立测试评估。运行编号创建后不可复用；下面示例中的编号是已有产物，复现时请替换为未使用过的新编号。

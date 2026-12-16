@@ -11,7 +11,7 @@ import {
 const quickQuestions=['合同金额是多少？','保密期限有多久？','违约金怎么算？']
 const statusNames={running:'生成中',completed:'已完成',failed:'失败',cancelled:'已取消'} as const
 const evidenceNames={
- sufficient:'依据充分',pending_review:'证据不足 · 待复核',insufficient:'证据不足',
+ sufficient:'依据充分',pending_review:'待复核',insufficient:'证据不足',
 } as const
 type SourceCheck={status:'loading'|'ok'|'error',title?:string,version?:string,message?:string}
 

@@ -5,6 +5,7 @@ INSUFFICIENT_LOCAL_NOTICE = (
     "未在当前合同检索到与该问题直接相关的原文片段，证据不足，未调用云端模型；"
     "请换一种问法或人工核对。"
 )
+CLOUD_REVIEW_NOTICE = "已定位引用的合同原文。请据引文复核模型结论。"
 CLOUD_MESSAGES = {
     "disabled": DISABLED_NOTICE,
     "missing_key": (

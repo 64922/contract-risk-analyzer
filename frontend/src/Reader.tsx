@@ -12,8 +12,8 @@ import {safeSourceUrl} from './safeUrl'
 import type {QaContractCitation} from './reviewQa'
 import {contracts,stance,analyze,numeral,status,type Task} from './samples'
 
-type Props={task:Task,selected:number,select:(i:number)=>void,edit:boolean,decide:(i:number,v:number)=>void,go:(v:string)=>void,imported?:SavedReview}
-export function Reader({task,selected,select,edit,decide,go,imported}:Props){
+type Props={task:Task,selected:number,select:(i:number)=>void,edit:boolean,decide:(i:number,v:number)=>void,go:(v:string)=>void,reportAvailable:boolean,imported?:SavedReview}
+export function Reader({task,selected,select,edit,decide,go,reportAvailable,imported}:Props){
  const {id,side,cloud}=task
  const demo=imported?null:analyze(task)
  const source=useMemo(()=>Array.from(imported?.body??''),[imported?.body])
@@ -197,7 +197,7 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  return <>
   <div className="bar readerHead"><b>{title}</b>{imported?<span>{merged?`已处理 ${cards.length-pending}/${cards.length} · ${merged.coverage==='reduced'?'本地规则 · 部分覆盖':'本地规则'}`:'已保存 · 合同原文'}</span>:
    <span>{stance[side]}视角 · {cloud?'增强审查':'仅本地 · 未执行语义核验'} · 已处理 {findings.length-pending}/{findings.length}</span>}
-   <button className="primary" disabled={!!imported} onClick={()=>go('report')}><Download size={16}/>{imported?'导出报告（未就绪）':'导出报告'}</button></div>
+   <button className="primary" disabled={!reportAvailable} onClick={()=>go('report')}><Download size={16}/>导出报告</button></div>
   <div className="reader" ref={container} style={{gridTemplateColumns:left+'px 14px minmax(0,1fr) 14px '+right+'px'}}>
    <div className="index sheet">
     <h3><BookOpen size={16}/>合同目录</h3>

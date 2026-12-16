@@ -131,7 +131,12 @@ def run(storage: Path):
             page.get_by_role("button", name="查看本地结果").click()
             expect(page.get_by_text("第一条 设备交付后十日内验收。", exact=True)).to_be_visible()
             expect(page.locator(".scorebox summary")).to_contain_text("综合风险指数")
-            expect(page.get_by_role("button", name="导出报告（未就绪）")).to_be_disabled()
+            page.get_by_role("button", name="导出报告", exact=True).click()
+            summary = page.locator(".a4:visible")
+            expect(summary).to_contain_text("本地规则部分覆盖")
+            expect(summary).to_contain_text("本地模型不可用")
+            expect(page.get_by_role("button", name="打印 / 另存为 PDF")).to_be_enabled()
+            page.get_by_role("button", name="返回审查", exact=True).click()
             page.get_by_role("button", name="要素透视").click()
             expect(page.get_by_text("本地模型不可用，请检查已验收的模型文件后重新审查。")).to_be_visible()
             page.reload()
@@ -158,15 +163,25 @@ def run(storage: Path):
             with page.expect_request("**/confirmation"):
                 page.get_by_role("button", name="确认并保存").click()
             page.locator("nav").get_by_role("button", name="工作台").click()
-            page.get_by_role("button", name="买卖合同", exact=True).click()
-            expect(page.get_by_role("button", name="开始模拟审查")).to_be_visible()
+            # 首页示例走真实上传链，核对仿真标记与真实确认页。
+            with page.expect_response("**/api/documents") as uploaded:
+                page.get_by_role("button", name="买卖合同", exact=True).click()
+            assert uploaded.value.ok
+            expect(page.get_by_role("heading", name="确认审查信息")).to_be_visible()
+            expect(page.locator(".setup .paper")).to_contain_text("仿真示例")
+            expect(page.get_by_label("合同类型")).to_have_value("sale")
+            expect(page.get_by_label("甲方", exact=True)).to_have_value("云舟科技有限公司")
+            expect(page.get_by_role("button", name="确认并保存")).to_be_visible()
 
             with page.expect_response("**/confirmation") as completed:
                 pending[0].continue_()
             assert completed.value.ok
             completed.value.finished()
             page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
-            expect(page.get_by_role("button", name="开始模拟审查")).to_be_visible()
+            # 过期确认响应不得离开当前仿真示例确认页。
+            expect(page.get_by_role("heading", name="确认审查信息")).to_be_visible()
+            expect(page.locator(".setup .paper")).to_contain_text("仿真示例")
+            expect(page.get_by_role("button", name="确认并保存")).to_be_visible()
         browser.close()
 
 

@@ -25,7 +25,7 @@ export type Risk={
  state:Decision,revision:number,sources:RiskSource[],suggestion?:Suggestion,
  adoption:null|{suggestion:Suggestion,adopted_at:string},
 }
-type Risks={status:'pending'|'unavailable',message:string}|{
+export type Risks={status:'pending'|'unavailable',message:string}|{
  status:'available',score:number,uncapped_score:number,high_count:number,pending_count:number,
  coverage:'full'|'reduced',message:string,risks:Risk[],
 }
@@ -46,7 +46,7 @@ const isVerification=(value:unknown)=>record(value)
  &&['verified','pending_review','unverified'].includes(String(value.status))
  &&typeof value.note==='string'&&Array.isArray(value.citations)&&value.citations.every(isCitation)
 
-function valid(value:unknown,source:string[]):value is Risks{
+export function isRisks(value:unknown,source:string[]):value is Risks{
  if(!record(value)||typeof value.message!=='string')return false
  if(value.status==='pending'||value.status==='unavailable')return true
  const suggestion=(item:unknown)=>record(item)&&span(item,source)&&typeof item.replacement==='string'
@@ -88,7 +88,7 @@ export function useRisks(id:string|undefined, source:string[]){
   let timer:ReturnType<typeof setTimeout>
   async function load(reviewId:string){
    try{
-    const result=await request('/reviews/'+reviewId+'/risks',(value):value is Risks=>valid(value,source),{signal:controller.signal})
+    const result=await request('/reviews/'+reviewId+'/risks',(value):value is Risks=>isRisks(value,source),{signal:controller.signal})
     if(controller.signal.aborted)return
     setError('')
     setData(result)
@@ -109,7 +109,7 @@ export function useRisks(id:string|undefined, source:string[]){
   setSaving(true)
   setActionError('')
   try{
-   const result=await request('/reviews/'+id+'/risks/'+risk.id+'/state',(value):value is Risks=>valid(value,source),{
+   const result=await request('/reviews/'+id+'/risks/'+risk.id+'/state',(value):value is Risks=>isRisks(value,source),{
     signal,method:'PUT',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({state,expected_revision:risk.revision}),
    })
