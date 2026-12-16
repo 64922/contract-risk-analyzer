@@ -59,7 +59,7 @@ def run(storage: Path):
             expect(cards.filter(has_text="违约责任完全排除")).to_have_attribute("data-active", "true")
             expect(page.get_by_label("风险级别")).to_have_value("")
             acceptance.get_by_role("button", name="无条件视为验收合格").click()
-            expect(acceptance.get_by_role("button", name="修改建议")).to_be_disabled()
+            expect(acceptance.get_by_role("button", name="修改建议")).to_be_enabled()
             acceptance.get_by_role("button", name="忽略", exact=True).click()
             expect(page.locator(".readerHead")).to_contain_text("已处理 1/3")
             page.get_by_label("处理状态").select_option("已忽略")

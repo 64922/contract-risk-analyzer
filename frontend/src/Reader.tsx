@@ -3,7 +3,13 @@ import * as Dialog from '@radix-ui/react-dialog'
 import {Download,Sparkles,FileSearch,Send,Check,BookOpen,X,Search} from 'lucide-react'
 import {fileFormat,type ContractSegment,type SavedReview} from './contractApi'
 import {groupEvidence,useEvidence,type Evidence} from './reviewEvidence'
-import {decisionNames,riskAnchors,rowAt,severityNames,useRisks,type Risk} from './reviewRisks'
+import {decisionNames,riskAnchors,rowAt,severityNames,useRisks,type Citation,type Risk,type RiskSource} from './reviewRisks'
+import {useAgents} from './reviewAgents'
+import {useRevisions} from './reviewRevisions'
+import {RevisionDraftView} from './RevisionPanel'
+import {QaPanel} from './QaPanel'
+import {safeSourceUrl} from './safeUrl'
+import type {QaContractCitation} from './reviewQa'
 import {contracts,stance,analyze,numeral,status,type Task} from './samples'
 
 type Props={task:Task,selected:number,select:(i:number)=>void,edit:boolean,decide:(i:number,v:number)=>void,go:(v:string)=>void,imported?:SavedReview}
@@ -34,6 +40,8 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  const findings=demo?.findings??[]
  const score=demo?.score??0
  const risks=useRisks(imported?.id,source)
+ const agents=useAgents(imported?.id)
+ const revisions=useRevisions(imported?.id,source)
  const merged=risks.data?.status==='available'?risks.data:null
  const [activeRisk,setActiveRisk]=useState<string|null>(null)
  const [riskEdit,setRiskEdit]=useState(false)
@@ -57,6 +65,12 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
   return index
  },[linked])
  const selectedRisk=linked.find(item=>item.risk.id===activeRisk)
+ const revisionEntry=selectedRisk?revisions.entries[selectedRisk.risk.id]:undefined
+ const draft=revisionEntry?.status==='completed'?revisionEntry.draft??undefined:undefined
+ const localSuggestion=selectedRisk?.risk.suggestion??(draft?undefined:selectedRisk?.risk.adoption?.suggestion)
+ const generating=!!selectedRisk&&revisions.generating===selectedRisk.risk.id
+ const busy=risks.saving||revisions.generating!==null
+ const revisionError=revisionEntry?.error?.message||revisions.actionError
  const pending=merged?.pending_count??demo?.pending??0
  const title=imported?.filename??contracts[id][0]
  const f=findings[selected]
@@ -66,6 +80,7 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  const [activeEvidence,setActiveEvidence]=useState<string|null>(null)
  const [question,ask]=useState('')
  const [asked,answer]=useState('')
+ const [qaHighlight,setQaHighlight]=useState<{row:number,start:number,end:number,id:string}|null>(null)
  const [original,view]=useState(false)
  const [zoom,scale]=useState(100)
  const [query,search]=useState('')
@@ -95,7 +110,13 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  }
  function originalText(row:number,text:string){
   const segment=imported?.parsed.segments[row]
-  if(!segment||tab===2)return text
+  if(!segment)return text
+  if(tab===2){
+   if(!qaHighlight||qaHighlight.row!==row)return text
+   const [start,end]=segment.original
+   if(qaHighlight.start<start||qaHighlight.end>end||qaHighlight.end<=qaHighlight.start)return text
+   return <>{source.slice(start,qaHighlight.start).join('')}<span className="qaHighlight" data-qa-citation={qaHighlight.id}>{source.slice(qaHighlight.start,qaHighlight.end).join('')}</span>{source.slice(qaHighlight.end,end).join('')}</>
+  }
   if(tab===0){
    const entries=risksByRow.get(row)??[]
    if(!entries.length)return text
@@ -154,10 +175,21 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
  }))
  const shown=cards.filter(r=>(!level||level===r.level)&&(!state||state===r.state))
   .sort((a,b)=>sort?(a.row<0?rows.length:a.row)-(b.row<0?rows.length:b.row):b.points-a.points)
- const suggestion=selectedRisk?.risk.suggestion??selectedRisk?.risk.adoption?.suggestion
  function openRisk(id:string,row:number){
   setActiveRisk(id)
   if(row>=0)locate(row)
+ }
+ function locateQa(row:number,citation:QaContractCitation){
+  setQaHighlight({row,start:citation.start,end:citation.end,id:citation.id})
+  locate(row)
+ }
+ function openSuggestion(risk:Risk){
+  if(!imported)return
+  setRiskEdit(true)
+  if(risk.suggestion||risk.adoption||revisions.entries[risk.id]?.status==='completed')return
+  if(revisions.entries[risk.id]?.status==='failed')return
+  if(!imported.cloud_enabled)return
+  if(revisions.generating===null)void revisions.generate(risk.id)
  }
  async function decideRisk(risk:Risk,next:Risk['state'],close=false){
   if(await risks.decide(risk,next)&&close)setRiskEdit(false)
@@ -209,7 +241,8 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
    {resize(false)}
    <div className="sheet inspector">
     <div className="choices">{['风险审查','要素透视','AI 问答'].map((n,i)=><button key={n} aria-pressed={tab===i} onClick={()=>{switchTab(i);view(false)}}>{n}</button>)}</div>
-    {imported&&tab===2&&<p>合同问答尚未就绪。</p>}
+    {imported&&tab===2&&<QaPanel reviewId={imported.id} source={source}
+     segments={imported.parsed.segments} locate={locateQa}/>}
     {imported&&tab===1&&<>
      {extractionError?<p role="alert">{extractionError} <button onClick={retry}>重试</button></p>:
       extraction?.status!=='available'?<p aria-live="polite">{extraction?.message??'正在读取要素。'}</p>:<>
@@ -230,6 +263,8 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
      <p aria-live="polite">{risks.data?.message??'正在读取风险。'}</p>)}
     {tab===0&&(!imported||merged)&&<>
      {merged?.coverage==='reduced'&&<p>{merged.message||'本地规则仅覆盖可独立检查的内容。'}</p>}
+     {imported&&merged&&agents&&['disabled','available','partial'].includes(agents.status)&&
+      <p className="agentState" role="status">{agents.message}</p>}
      <details className="scorebox"><summary><strong>{merged?.score??score}</strong> 综合风险指数　/ 100
       {merged&&` · 高风险 ${merged.high_count} 项`}</summary>
       <p>{merged?'每项高 32、中 16、低 6，合计上限 100。指数用于风险排序，不表示损失概率。':'演示权重 · 每项高 32、中 16、低 6，合计上限 100。'}处理状态不改变原始评分。</p>
@@ -248,7 +283,7 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
         <h3>{r.title}</h3>{r.name}{r.row>=0?' ↗':''}
        </button>
        {r.active&&(r.risk?<RiskDetails risk={r.risk} rows={rows} segments={imported?.parsed.segments??[]}
-        locate={locate} saving={risks.saving} decide={decideRisk} edit={()=>setRiskEdit(true)}/>:r.demo&&<>
+        locate={locate} saving={risks.saving} decide={decideRisk} edit={()=>openSuggestion(r.risk)}/>:r.demo&&<>
         <p>{r.demo.reason}</p>
         <details><summary>审查依据 · {r.demo.rule}</summary><p>示例业务检查 · 关注「{r.demo.value}」。{cloud?'对照模拟审查清单。':'未执行云端核验。'}不构成法律意见。</p></details>
         <div className="bar"><button className="primary" onClick={()=>{locate(r.row);go('edit')}}><Sparkles size={16}/>修改建议</button>
@@ -272,18 +307,47 @@ export function Reader({task,selected,select,edit,decide,go,imported}:Props){
     </>}
    </div>
   </div>
-  {selectedRisk&&suggestion&&<Dialog.Root open={riskEdit} onOpenChange={setRiskEdit}>
+  {selectedRisk&&riskEdit&&<Dialog.Root open={riskEdit} onOpenChange={v=>{setRiskEdit(v);if(!v)revisions.clearActionError()}}>
    <Dialog.Overlay className="fixed inset-0 bg-slate-950/15"/>
    <Dialog.Content className="drawer fixed right-0 top-0">
     <Dialog.Close aria-label="关闭" className="float-right"><X/></Dialog.Close>
     <small>{rows[selectedRisk.row]?.[0]}</small><Dialog.Title>{selectedRisk.risk.title}</Dialog.Title>
     <Dialog.Description>{selectedRisk.risk.sources[0].trigger}</Dialog.Description>
-    <div className="old">原文　<del>{suggestion.text}</del></div>
-    <div className="new">建议　<ins>{suggestion.replacement}</ins></div>
-    <p>采纳后写入审查记录，原文件保持不变。</p>
-    {risks.actionError&&<p role="alert">{risks.actionError}</p>}
-    <div className="bar"><button disabled={risks.saving} onClick={()=>void decideRisk(selectedRisk.risk,'ignored',true)}>忽略建议</button>
-    <button className="primary" disabled={risks.saving} onClick={()=>void decideRisk(selectedRisk.risk,'adopted',true)}><Check size={16}/>采纳并记入报告</button></div>
+    <p className="revisionState">处理状态：{decisionNames[selectedRisk.risk.state]}</p>
+    {localSuggestion&&<section className="revisionBlock">
+     <h3>{selectedRisk.risk.suggestion?'本地规则建议':'已采纳建议'}</h3>
+     <div className="old">原文　<del>{localSuggestion.text}</del></div>
+     <div className="new">建议　<ins>{localSuggestion.replacement}</ins></div>
+    </section>}
+    {generating&&<p role="status">正在生成条款修订草案…</p>}
+    {draft&&<div className="revisionBlock"><RevisionDraftView draft={draft} segments={imported?.parsed.segments??[]} locate={locate}/></div>}
+    {!generating&&!draft&&!localSuggestion&&(
+     !imported?.cloud_enabled
+      ?<p role="alert">此审查任务未开启云端增强，无法生成修订草案。请重新审查并选择开启云端增强后再试。</p>
+      :(revisionError||revisions.loadError)
+       ?<div role="alert">
+         <p>{revisionError||revisions.loadError}</p>
+         {(revisionEntry?.status!=='failed'||revisionEntry.error?.retryable!==false)&&
+          <button disabled={busy} onClick={()=>void revisions.generate(selectedRisk.risk.id)}>重试生成</button>}
+         {revisions.loadError&&<button onClick={revisions.retry}>重新读取</button>}
+        </div>
+       :<button className="primary" disabled={busy} onClick={()=>void revisions.generate(selectedRisk.risk.id)}>生成修订草案</button>
+    )}
+    {!generating&&localSuggestion&&!draft&&(
+     !imported?.cloud_enabled
+      ?<p>此审查任务未开启云端增强，仅显示本地规则建议。</p>
+      :revisionError
+       ?<div role="alert"><p>{revisionError}</p>
+         {revisionEntry?.error?.retryable!==false&&
+          <button disabled={busy} onClick={()=>void revisions.generate(selectedRisk.risk.id)}>重试生成</button>}</div>
+       :<button className="link" disabled={busy} onClick={()=>void revisions.generate(selectedRisk.risk.id)}>生成智能体草案</button>
+    )}
+    {risks.actionError&&!revisionEntry?.error&&<p role="alert">{risks.actionError}</p>}
+    <p>{draft?'采纳将使用条款修订智能体草案并写入审查记录，原文件保持不变。':'采纳后写入审查记录，原文件保持不变。'}</p>
+    <div className="bar">
+     {selectedRisk.risk.state!=='pending'&&<button disabled={busy} onClick={()=>void decideRisk(selectedRisk.risk,'pending')}>恢复待处理</button>}
+     <button disabled={busy} onClick={()=>void decideRisk(selectedRisk.risk,'ignored',true)}>忽略建议</button>
+     <button className="primary" disabled={busy||(!draft&&!localSuggestion&&!selectedRisk.risk.adoption)} onClick={()=>void decideRisk(selectedRisk.risk,'adopted',true)}><Check size={16}/>采纳并记入报告</button></div>
    </Dialog.Content>
   </Dialog.Root>}
   {f&&<Dialog.Root open={edit} onOpenChange={v=>{if(!v)go('reader')}}>
@@ -309,8 +373,9 @@ function RiskDetails({risk,rows,segments,locate,saving,decide,edit}:{
  return <>
   <p>{risk.party==='both'?'涉及双方':risk.party==='party_a'?'涉及甲方':'涉及乙方'} · {risk.sources[0].trigger}</p>
   <details><summary>审查依据 · {risk.sources.map(item=>item.rule_id??item.title).join('、')}</summary>
-   {risk.sources.map((item,index)=><div key={(item.rule_id??item.source)+'-'+index}>
+   {risk.sources.map((item,index)=><div key={(item.rule_id??item.source_id??item.source)+'-'+index}>
     <p>{item.title} · {item.source} · {item.trigger}</p>
+    {item.verification&&<VerificationBlock source={item}/>}
     {item.evidence.kind==='missing'&&<>
      <p>核查范围 · 原文第 {item.evidence.scope.start+1}–{item.evidence.scope.end} 字符</p>
      <p>{item.evidence.anchors.length?'相关章节 · 核对入口':'暂无相关章节'}</p>
@@ -325,10 +390,28 @@ function RiskDetails({risk,rows,segments,locate,saving,decide,edit}:{
    </div>)}
   </details>
   <div className="bar">
-   <button className="primary" disabled={!risk.suggestion&&!risk.adoption} onClick={edit}><Sparkles size={16}/>修改建议</button>
+   <button className="primary" onClick={edit}><Sparkles size={16}/>修改建议</button>
    <button disabled={saving} onClick={()=>void decide(risk,risk.state==='pending'?'ignored':'pending')}>
     {risk.state==='pending'?'忽略':'恢复待处理'}
    </button>
   </div>
+ </>
+}
+
+const verificationNames={verified:'已核验',pending_review:'待复核',unverified:'未核验'} as const
+function VerificationBlock({source}:{source:RiskSource}){
+ const verification=source.verification!
+ return <>
+  <p className="verification" data-status={verification.status}>
+   依据核验 · {verificationNames[verification.status]} · {verification.note}
+  </p>
+  {verification.citations.map((citation:Citation)=>{
+   const url=safeSourceUrl(citation.source.url)
+   return <div className="citation" key={citation.item_id}>
+    <p>引用依据 · {citation.title} · {citation.source.title}{citation.clause_anchor?` · ${citation.clause_anchor}`:''}</p>
+    <p>{citation.quote}</p>
+    {url&&<a href={url} target="_blank" rel="noreferrer">查看官方来源</a>}
+   </div>
+  })}
  </>
 }

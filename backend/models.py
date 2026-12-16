@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -56,6 +56,39 @@ class ReviewRiskSnapshot(Base):
     review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
     payload: Mapped[dict] = mapped_column(JSON)
     decisions: Mapped[dict] = mapped_column(JSON)
+
+
+class ReviewAgentRun(Base):
+    __tablename__ = "review_agent_runs"
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class ReviewRevision(Base):
+    __tablename__ = "review_revisions"
+
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class ReviewQaMessage(Base):
+    __tablename__ = "review_qa_messages"
+    __table_args__ = (
+        UniqueConstraint("review_id", "sequence", name="uq_review_qa_messages_sequence"),
+        Index("ix_review_qa_messages_review_id", "review_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"))
+    sequence: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    citations: Mapped[list] = mapped_column(JSON)
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[str] = mapped_column(String(32))
 
 
 class Workflow(Base):

@@ -110,9 +110,18 @@ def workflow_router(worker):
             except QueueFull as error:
                 raise workflow_error(503, "本机审查队列已满，请稍后重试。") from error
             snapshot["attempt"] = attempt
-            for name, node in snapshot["nodes"].items():
-                if node["status"] == "failed":
-                    snapshot["nodes"][name] = empty_node()
+            failed = {name for name, node in snapshot["nodes"].items() if node["status"] == "failed"}
+            reset = set(failed)
+            if "semantics" in failed:
+                reset |= {"merge", "retrieval", "verification", "result"}
+            if "merge" in failed:
+                reset |= {"result"}
+            if "retrieval" in failed:
+                reset |= {"verification", "result"}
+            if "verification" in failed:
+                reset |= {"result"}
+            for name in reset:
+                snapshot["nodes"][name] = empty_node()
             workflow.queued_at = now()
             publish(db, workflow, snapshot, "queued")
             return snapshot

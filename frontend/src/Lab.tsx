@@ -6,6 +6,7 @@ import {GridComponent,TooltipComponent,LegendComponent} from 'echarts/components
 import {SVGRenderer} from 'echarts/renderers'
 import {compareEntities,getDataset,getExperiment,methods,names} from './labApi'
 import type {ArenaResponse,Dataset,Entity,Experiment} from './labApi'
+import {safeSourceUrl} from './safeUrl'
 use([BarChart,LineChart,GridComponent,TooltipComponent,LegendComponent,SVGRenderer])
 
 const colors=['#8aa2c3','#18a89d','#e0a246','#6953e3']
@@ -142,11 +143,14 @@ function DatasetView(){
      {Object.keys(clauseLabels).map(label=><td key={label}>{data.splits[split].clause_label_counts[label]}</td>)}
     </tr>)}</tbody>
    </table>
-   <ul>{Object.entries(data.sources).map(([key,source])=><li key={key}>
-    {key} · {splits[source.split]} · {origins[source.method]??source.method} · {source.publisher} · 版本 {source.version}
-    <p>{source.annotation_source} · {source.usage}{source.url?.startsWith('https://')&&
-     <> · <a href={source.url} target="_blank" rel="noreferrer">来源原文</a></>}</p>
-   </li>)}</ul>
+   <ul>{Object.entries(data.sources).map(([key,source])=>{
+    const url=safeSourceUrl(source.url)
+    return <li key={key}>
+     {key} · {splits[source.split]} · {origins[source.method]??source.method} · {source.publisher} · 版本 {source.version}
+     <p>{source.annotation_source} · {source.usage}{url&&
+      <> · <a href={url} target="_blank" rel="noreferrer">来源原文</a></>}</p>
+    </li>
+   })}</ul>
   </details></div>
  </>
 }

@@ -1,4 +1,5 @@
 import {request} from './contractApi'
+import {record} from './reviewEvidence'
 
 export const methods=['rules','bilstm-crf','macbert-softmax','macbert-crf'] as const
 export type Method=typeof methods[number]
@@ -30,18 +31,18 @@ export type Entity={label:string,start:number,end:number,text:string}
 type Result={entities:Entity[],ms:number,provenance:{run_id:string,entity_run:string|null}}|{error:string}
 export type ArenaResponse={text:string,methods:Record<Method,Result>}
 
-function object(value:unknown):value is Record<string,unknown> {
- return typeof value==='object'&&value!==null
-}
-
 export const getExperiment=(signal:AbortSignal)=>request('/lab/experiment',
- (value):value is Experiment=>object(value)&&typeof value.run_id==='string'&&object(value.training)&&
-  object(value.entity_methods)&&methods.every(method=>object((value.entity_methods as Record<string,unknown>)[method])),
- {signal})
+ (value):value is Experiment=>{
+  if(!record(value)||typeof value.run_id!=='string'||!record(value.training)||!record(value.entity_methods))return false
+  const entityMethods=value.entity_methods
+  return methods.every(method=>record(entityMethods[method]))
+ }, {signal})
 export const getDataset=(signal:AbortSignal)=>request('/lab/dataset',
- (value):value is Dataset=>object(value)&&typeof value.version==='string'&&object(value.splits)&&Array.isArray(value.samples),
+ (value):value is Dataset=>record(value)&&typeof value.version==='string'&&record(value.splits)&&Array.isArray(value.samples),
  {signal})
 export const compareEntities=(text:string,signal:AbortSignal)=>request('/lab/arena',
- (value):value is ArenaResponse=>object(value)&&value.text===text&&object(value.methods)&&
-  methods.every(method=>object((value.methods as Record<string,unknown>)[method])),
- {signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})
+ (value):value is ArenaResponse=>{
+  if(!record(value)||value.text!==text||!record(value.methods))return false
+  const results=value.methods
+  return methods.every(method=>record(results[method]))
+ }, {signal,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})

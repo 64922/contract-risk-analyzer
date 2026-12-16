@@ -1,0 +1,281 @@
+{
+  "schema": 1,
+  "version": "zh-contract-knowledge-eval-v1",
+  "frozen_at": "2026-12-16",
+  "description": "在运行正式评测前固定的中文合同审查检索查询集与相关性标注。相关性以条目正文、条款锚点和适用条件是否直接回应该查询为准；未列入标注的条目不计入相关。",
+  "queries": [
+    {
+      "id": "q01",
+      "query": "付款期限最长不得超过多少日",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-sme-payment-9"]
+    },
+    {
+      "id": "q02",
+      "query": "机关事业单位向中小企业采购的付款期限",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-sme-payment-2", "law-sme-payment-9"]
+    },
+    {
+      "id": "q03",
+      "query": "收到第三方付款后再向中小企业付款",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-sme-payment-9", "rule-pay-06"]
+    },
+    {
+      "id": "q04",
+      "query": "预付款比例超过50%的复核线",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-pay-03"]
+    },
+    {
+      "id": "q05",
+      "query": "分期付款比例合计不等于100%",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-pay-04"]
+    },
+    {
+      "id": "q06",
+      "query": "回款周期超过30日",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-pay-02"]
+    },
+    {
+      "id": "q07",
+      "query": "逾期支付中小企业款项利息",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-sme-payment-17"]
+    },
+    {
+      "id": "q08",
+      "query": "违约金过分高于损失请求适当减少",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-585"]
+    },
+    {
+      "id": "q09",
+      "query": "既约定违约金又约定定金如何选择",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-588"]
+    },
+    {
+      "id": "q10",
+      "query": "定金数额上限百分之二十",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-586"]
+    },
+    {
+      "id": "q11",
+      "query": "格式条款无效情形",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-497"]
+    },
+    {
+      "id": "q12",
+      "query": "格式条款有两种以上解释",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-498"]
+    },
+    {
+      "id": "q13",
+      "query": "承租人未支付租金出租人解除合同",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-722"]
+    },
+    {
+      "id": "q14",
+      "query": "出租人维修义务与承租人自行维修费用",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-712", "law-civil-code-713", "rule-lse-01"]
+    },
+    {
+      "id": "q15",
+      "query": "租赁押金退还期限待定",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["model-lease-deposit", "rule-lse-02"]
+    },
+    {
+      "id": "q16",
+      "query": "房屋租赁押金",
+      "category": "model_clause",
+      "contract_type": "lease",
+      "relevant": ["model-lease-deposit"]
+    },
+    {
+      "id": "q17",
+      "query": "逾期交货每日违约金解除合同",
+      "category": "model_clause",
+      "contract_type": "sale",
+      "relevant": ["model-sales-breach"]
+    },
+    {
+      "id": "q18",
+      "query": "服务合同冷静期单方解除权",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["model-service-cooling-off"]
+    },
+    {
+      "id": "q19",
+      "query": "验收合格后付款期限起算",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-sme-payment-10"]
+    },
+    {
+      "id": "q20",
+      "query": "未经验收直接视为合格",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-acc-02"]
+    },
+    {
+      "id": "q21",
+      "query": "租赁物维修责任待定",
+      "category": "rule",
+      "contract_type": "lease",
+      "relevant": ["rule-lse-01"]
+    },
+    {
+      "id": "q22",
+      "query": "争议解决约定仲裁与法院冲突",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-dis-03"]
+    },
+    {
+      "id": "q23",
+      "query": "保密范围待确定",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["rule-con-01"]
+    },
+    {
+      "id": "q24",
+      "query": "解除通知到达对方时合同解除",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-565"]
+    },
+    {
+      "id": "q25",
+      "query": "技术服务合同新技术成果归属",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-885"]
+    },
+    {
+      "id": "q26",
+      "query": "买卖合同标的物检验期限通知义务",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-621"]
+    },
+    {
+      "id": "q27",
+      "query": "租赁期限届满返还房屋",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-733", "model-lease-delivery-return"]
+    },
+    {
+      "id": "q28",
+      "query": "保密义务不得泄露商业秘密",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["model-lease-confidentiality", "rule-con-02"]
+    },
+    {
+      "id": "q29",
+      "query": "不可抗力通知证明与免责",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-590"]
+    },
+    {
+      "id": "q30",
+      "query": "损失赔偿范围可预见利益",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-584"]
+    },
+    {
+      "id": "q31",
+      "query": "违约后减损义务防止损失扩大",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-591"]
+    },
+    {
+      "id": "q32",
+      "query": "出卖人交付标的物地点",
+      "category": "law",
+      "contract_type": "sale",
+      "relevant": ["law-civil-code-603"]
+    },
+    {
+      "id": "q33",
+      "query": "租赁物毁损灭失减少租金",
+      "category": "law",
+      "contract_type": "lease",
+      "relevant": ["law-civil-code-729"]
+    },
+    {
+      "id": "q34",
+      "query": "服务未达约定效果的违约责任",
+      "category": "model_clause",
+      "contract_type": "service",
+      "relevant": ["model-service-breach"]
+    },
+    {
+      "id": "q35",
+      "query": "定金罚则双倍返还",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-587"]
+    },
+    {
+      "id": "q36",
+      "query": "提前退租违约责任",
+      "category": "model_clause",
+      "contract_type": "lease",
+      "relevant": ["model-lease-breach"]
+    },
+    {
+      "id": "q37",
+      "query": "未经出租人同意转租",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-716"]
+    },
+    {
+      "id": "q38",
+      "query": "合同内容一般包括的条款",
+      "category": null,
+      "contract_type": null,
+      "relevant": ["law-civil-code-470"]
+    },
+    {
+      "id": "q39",
+      "query": "服务费用与费用明细",
+      "category": "model_clause",
+      "contract_type": "service",
+      "relevant": ["model-service-fee"]
+    }
+  ]
+}

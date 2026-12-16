@@ -22,7 +22,10 @@ def main() -> None:
         parser.error("请先在 frontend 目录运行 pnpm build，或使用 --api-only")
     database = args.storage_root / "runtime" / "contracts.sqlite3"
     uvicorn.run(
-        create_app(database, web_root, migrate_schema=True, artifact_root=args.artifact_root or args.storage_root),
+        create_app(
+            database, web_root, migrate_schema=True, artifact_root=args.artifact_root or args.storage_root,
+            storage_root=args.storage_root,
+        ),
         host="127.0.0.1", port=args.port, access_log=False, proxy_headers=False,
         timeout_graceful_shutdown=2,
     )

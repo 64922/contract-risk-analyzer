@@ -20,6 +20,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session, defer
 from starlette.concurrency import run_in_threadpool
 
+from backend.api_errors import failure
 from backend.document_structure import InvalidDocument, text_structure
 from backend.models import Document, Review, ReviewExtraction, ReviewRuleRun, Workflow
 from backend.workflow import QueueFull, enqueue
@@ -46,12 +47,6 @@ class Confirmation(BaseModel):
     party_roles: tuple[PartyName | None, PartyName | None] = (None, None)
     stance: Literal["party_a", "party_b", "neutral"]
     cloud_enabled: bool = False
-
-
-def failure(status: int, message: str) -> HTTPException:
-    return HTTPException(status, detail={
-        "message": message, "retryable": True, "trace_id": str(uuid4()),
-    })
 
 
 def review_summary(review: Review, filename: str, has_workflow: bool) -> dict:

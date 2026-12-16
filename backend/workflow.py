@@ -16,8 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from backend.models import Document, Review, ReviewExtraction, ReviewRuleRun, Workflow, WorkflowEvent
-from backend.review_risks import persist_snapshot
+from backend.models import ReviewExtraction, ReviewRuleRun, Workflow, WorkflowEvent
 from contract_nlp.inference import UNAVAILABLE_MESSAGE, runtime_lock_path
 
 
@@ -33,12 +32,13 @@ NODES = {
     "document": None,
     "elements": None,
     "rules": None,
-    "semantics": "语义审查工作流尚未接入。",
+    "semantics": None,
     "merge": None,
-    "retrieval": "混合检索尚未接入。",
-    "verification": "依据核验工作流尚未接入。",
+    "retrieval": None,
+    "verification": None,
     "result": None,
 }
+AGENT_NODES = {"semantics", "merge", "retrieval", "verification"}
 
 
 class QueueFull(Exception):
@@ -57,7 +57,10 @@ def publish(db: Session, workflow: Workflow, snapshot: dict, status: str):
     snapshot["sequence"] += 1
     snapshot["status"] = status
     snapshot["completed"] = sum(node["status"] == "completed" for node in snapshot["nodes"].values())
-    snapshot["retryable"] = status == "failed" and snapshot["attempt"] < MAX_ATTEMPTS
+    failed = any(node["status"] == "failed" for node in snapshot["nodes"].values())
+    snapshot["retryable"] = snapshot["attempt"] < MAX_ATTEMPTS and (
+        status == "failed" or (status == "partial" and failed)
+    )
     workflow.status = status
     workflow.snapshot = snapshot
     db.flush()
@@ -99,13 +102,23 @@ class StepStopped(Exception):
 
 class WorkflowWorker:
     def __init__(self, engine, database: Path, *, command=step_command, timeout=NODE_TIMEOUT,
-                 artifact_root: Path | None = None):
+                 artifact_root: Path | None = None, storage_root: Path | None = None,
+                 knowledge_root: Path | None = None, knowledge_embedder=None,
+                 cloud_transport=None, cloud_timeout: float = 10.0):
         self.engine = engine
         self.database = database.resolve()
         self.standard_command = command is step_command
         self.artifact_root = artifact_root.resolve() if artifact_root is not None else None
         self.command = partial(command, artifact_root=self.artifact_root) if self.standard_command else command
         self.timeout = timeout
+        self.storage_root = Path(storage_root).resolve() if storage_root is not None else self.database.parent
+        self.knowledge_root = (
+            Path(knowledge_root).resolve() if knowledge_root is not None
+            else (self.artifact_root or self.database.parent)
+        )
+        self.knowledge_embedder = knowledge_embedder
+        self.cloud_transport = cloud_transport
+        self.cloud_timeout = cloud_timeout
         self.stopping = Event()
 
     @contextmanager
@@ -173,6 +186,10 @@ class WorkflowWorker:
 
     def execute(self, review_id):
         for name, reason in NODES.items():
+            if name in AGENT_NODES:
+                if name == "semantics" and not self.run_agent_graph(review_id):
+                    return
+                continue
             with self.transaction() as db:
                 workflow = db.get(Workflow, review_id)
                 if workflow is None:
@@ -201,7 +218,7 @@ class WorkflowWorker:
             try:
                 if name == "elements" and self.standard_command and not self.local_model_available():
                     result = {"status": "unavailable", "message": UNAVAILABLE_MESSAGE}
-                elif name != "merge":
+                else:
                     result = self.run_step(review_id, name, started)
             except StepStopped as error:
                 with self.transaction() as db:
@@ -239,31 +256,37 @@ class WorkflowWorker:
                     if result["coverage"] == "reduced" and result.get("message"):
                         summary += result["message"]
                     node.update(status="completed", summary=summary, elapsed_ms=elapsed(started))
-                elif name == "merge":
-                    review = db.get(Review, review_id)
-                    run = db.get(ReviewRuleRun, review_id)
-                    if review is None or run is None:
-                        self.end(db, workflow, "failed", "未找到风险融合所需的审查或规则结果。", started)
-                        return
-                    document = db.execute(select(Document.body, Document.parsed).where(
-                        Document.id == review.document_id,
-                    )).one()
-                    try:
-                        merged = persist_snapshot(db, review, document.body, run.payload, document.parsed)
-                    except (KeyError, TypeError, ValueError, IndexError) as error:
-                        logger.warning("风险融合失败 %s %s", review_id, type(error).__name__)
-                        self.end(db, workflow, "failed", "风险证据或修改建议与原文不一致。", started)
-                        return
-                    summary = f'已融合 {len(merged.payload["risks"])} 项风险，其中高风险 {merged.payload["high_count"]} 项。'
-                    node.update(status="completed", summary=summary, elapsed_ms=elapsed(started))
                 else:
                     node.update(status="completed", summary=result, elapsed_ms=elapsed(started))
                 status = "running"
                 if name == "document":
                     snapshot["result_available"] = True
                 if name == "result":
-                    status = "partial" if any(node["status"] == "skipped" for node in snapshot["nodes"].values()) else "completed"
+                    statuses = [item["status"] for item in snapshot["nodes"].values()]
+                    status = "partial" if any(value in {"skipped", "failed"} for value in statuses) else "completed"
                 publish(db, workflow, snapshot, status)
+
+    def run_agent_graph(self, review_id):
+        from backend.agents.graph import WorkflowAgentRunner
+        from backend.agents.tools import AgentSignal
+
+        try:
+            WorkflowAgentRunner(self, review_id).run()
+            return True
+        except AgentSignal as signal:
+            with self.transaction() as db:
+                workflow = db.get(Workflow, review_id)
+                if workflow is not None:
+                    status = "cancelled" if workflow.status == "cancelling" else signal.status
+                    self.end(db, workflow, status, signal.message)
+            return False
+        except Exception as error:
+            logger.warning("受控智能体工作流失败 %s %s", review_id, type(error).__name__)
+            with self.transaction() as db:
+                workflow = db.get(Workflow, review_id)
+                if workflow is not None:
+                    self.end(db, workflow, "failed", "受控智能体工作流执行失败，未完成检查。")
+            return False
 
     def run_step(self, review_id, node, started):
         try:

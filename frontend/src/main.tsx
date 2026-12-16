@@ -7,6 +7,7 @@ import {Art} from './Art'
 import './style.css'
 
 import {contracts,create,analyze,stance,type Task} from './samples'
+import {getSettings} from './settingsApi'
 import {Confirm,Scan,ScanReview} from './Flow'
 import {fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
@@ -30,12 +31,13 @@ type SavedList = {status:'loading'}|{status:'ready',data:ReviewList}|{status:'er
 function Home(){
  const mode='C'
  const [initialPage,initialReview]=location.hash.slice(1).split('/')
+ const offlinePreview=location.protocol==='file:'
  const [page,setPage]=useState(pages.includes(initialPage)?initialPage:'home')
  const [reviewRoute,setReviewRoute]=useState(
-  location.protocol!=='file:'&&['scan','reader'].includes(initialPage)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null,
+  !offlinePreview&&['scan','reader'].includes(initialPage)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null,
  )
  const [collapsed,collapse]=useState(false)
- const [cloud,setCloud]=useState(true)
+ const [cloud,setCloud]=useState(offlinePreview)
  const [tasks,save]=useState(()=>[0,1,2].map(i=>create(i,3-i)))
  const next=useRef(4)
  const [task,set]=useState(tasks[0])
@@ -46,7 +48,6 @@ function Home(){
  const [listAttempt,setListAttempt]=useState(0)
  const [pending,setPending]=useState(false)
  const activeImport=useRef<symbol|null>(null)
- const offlinePreview=location.protocol==='file:'
  const [filter,setFilter]=useState('')
  const savedReviews=savedList.status==='ready'?savedList.data.recent:[]
  const riskKeys:Record<string,string>={高:'high',中:'medium',低:'low'}
@@ -72,6 +73,14 @@ function Home(){
   })
   return ()=>controller.abort()
  },[page,offlinePreview,listAttempt])
+ useEffect(()=>{
+  if(offlinePreview)return
+  const controller=new AbortController()
+  getSettings(controller.signal).then(settings=>{
+   if(!controller.signal.aborted)setCloud(settings.cloud_enhancement_default)
+  }).catch(()=>{})
+  return ()=>controller.abort()
+ },[offlinePreview])
  const routeDocument=imported?.saved&&imported.document.id===reviewRoute?imported.document:null
  const {attempt:restoreAttempt}=reviewRestore
  useEffect(()=>{
@@ -136,7 +145,7 @@ function Home(){
   void runImport('无法选择合同',async current=>{
    const document=await uploadContract(file)
    if(!current())return
-   setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral'}})
+   setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral',cloud_enabled:cloud}})
    go('confirm')
   })
  }
@@ -205,7 +214,7 @@ function Home(){
    {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
    {page==='lab'&&<Lab/>}
-   {page==='settings'&&<Settings cloud={cloud} toggle={()=>setCloud(!cloud)} count={offlinePreview?tasks.length:savedList.status==='ready'?savedList.data.total:null} offlinePreview={offlinePreview} manage={()=>go('archive')}/>}
+   {page==='settings'&&<Settings cloud={cloud} onCloudChange={setCloud} count={tasks.length} offlinePreview={offlinePreview} manage={()=>go('archive')}/>}
    {page==='home'&&<>
    <motion.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
     onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}

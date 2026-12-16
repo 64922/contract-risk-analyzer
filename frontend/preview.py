@@ -98,6 +98,10 @@ with sync_playwright() as pw:
     assert len(re.findall(rb"/Type /Page\b",(root/"sample.pdf").read_bytes()))==5
     for title,name in zip(["合同档案","知识库","实验中心","设置"],["archive","library","lab","settings"]):
         click(title)
+        if name=="library":
+            page.get_by_role("alert").get_by_text("无法连接本机服务", exact=False).wait_for()
+            assert page.get_by_role("button", name="重试", exact=True).is_visible()
+            assert page.locator(".knowledge .sheet").nth(1).locator("button.datum").count()==0
         shot(name)
         if name=="archive":
             page.get_by_text("重新审查").first.click()
@@ -106,10 +110,9 @@ with sync_playwright() as pw:
             assert page.locator(".finding").count()==2
             assert "仅本地" in page.locator(".readerHead").inner_text()
         if name=="library":
-            click("关键词")
-            assert page.locator(".knowledge .sheet").nth(1).locator("button").count()==1
             click("向量")
-            assert page.locator(".knowledge .sheet").nth(1).locator("button").count()==3
+            page.get_by_role("alert").get_by_text("无法连接本机服务", exact=False).wait_for()
+            assert page.locator(".knowledge .sheet").nth(1).locator("button.datum").count()==0
         if name=="lab":
             click("数据集分析")
             shot("data")
@@ -117,5 +120,10 @@ with sync_playwright() as pw:
             shot("arena")
             page.get_by_role("alert").get_by_text("无法连接本机服务", exact=False).wait_for()
             assert page.get_by_label("仅显示差异").is_disabled()
+        if name=="settings":
+            page.get_by_text("离线预览 · 无法连接本机服务", exact=False).wait_for()
+            click("云端与隐私")
+            assert page.get_by_role("checkbox", name="默认启用云端增强").is_visible()
+            page.get_by_text("离线预览 · 无法连接本机服务", exact=False).wait_for()
     assert not errors, errors
     browser.close()
