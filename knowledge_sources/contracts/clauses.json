@@ -1,0 +1,236 @@
+{
+  "clauses": [
+    {
+      "id": "model-sales-payment",
+      "source_id": "samr-sales-2023",
+      "lines": [
+        54,
+        55
+      ],
+      "title": "京津冀地区工业品买卖合同 · 结算方式及期限（付款选项）",
+      "anchor": "六、结算方式及期限",
+      "applicable_conditions": "适用于工业品买卖合同的付款安排参考；一次性支付或分期付款选项、期限和金额由当事人协商填写。",
+      "contract_types": [
+        "sale"
+      ],
+      "summary": "示范文本提供一次性支付全部价款与分期付款两种勾选方式，需明确各期支付时点和金额。"
+    },
+    {
+      "id": "model-sales-delivery",
+      "source_id": "samr-sales-2023",
+      "lines": [
+        63
+      ],
+      "title": "京津冀地区工业品买卖合同 · 交付方式",
+      "anchor": "九、交付（交付方式）",
+      "applicable_conditions": "适用于买卖合同中买受人自提或出卖人送货等交付方式约定的参考。",
+      "contract_types": [
+        "sale"
+      ],
+      "summary": "示范文本列明买受人自提和出卖人送货两种交付方式供选择。"
+    },
+    {
+      "id": "model-sales-inspection",
+      "source_id": "samr-sales-2023",
+      "lines": [
+        69
+      ],
+      "title": "京津冀地区工业品买卖合同 · 检验标准与书面确认",
+      "anchor": "十、检验（质量标准与确认）",
+      "applicable_conditions": "适用于买卖合同中核对标的物质量标准、行业规范及买受人书面确认的约定参考。",
+      "contract_types": [
+        "sale"
+      ],
+      "summary": "示范文本要求标的物符合所属行业质量规范或约定标准，并经买受人书面确认。"
+    },
+    {
+      "id": "model-sales-breach",
+      "source_id": "samr-sales-2023",
+      "lines": [
+        87,
+        88
+      ],
+      "title": "京津冀地区工业品买卖合同 · 违约责任（逾期交付与解除）",
+      "anchor": "十六、违约责任",
+      "applicable_conditions": "适用于买卖合同中逾期交货、延期安装调试违约金及迟延超过约定期限解除合同的参考。",
+      "contract_types": [
+        "sale"
+      ],
+      "summary": "示范文本约定逾期交货或延期安装调试的日违约金比例，以及迟延超过约定期限时买受人解除合同和退款、违约金安排。"
+    },
+    {
+      "id": "model-sales-dispute",
+      "source_id": "samr-sales-2023",
+      "lines": [
+        99,
+        100
+      ],
+      "title": "京津冀地区工业品买卖合同 · 争议解决（诉讼）",
+      "anchor": "十七、争议解决",
+      "applicable_conditions": "适用于买卖合同争议解决条款参考，需明确协商不成后的诉讼法院。",
+      "contract_types": [
+        "sale"
+      ],
+      "summary": "示范文本约定争议友好协商解决，协商不成可向约定人民法院提起诉讼。"
+    },
+    {
+      "id": "model-service-fee",
+      "source_id": "samr-service-2023",
+      "lines": [
+        54
+      ],
+      "title": "医疗美容消费服务合同 · 服务费用与明细",
+      "anchor": "第二条 服务费用（一）",
+      "applicable_conditions": "适用于服务合同服务费用总额及费用明细附件约定的参考。",
+      "contract_types": [
+        "service"
+      ],
+      "summary": "示范文本要求载明服务费用总额，并在附件服务项目单中列明费用明细。"
+    },
+    {
+      "id": "model-service-cooling-off",
+      "source_id": "samr-service-2023",
+      "lines": [
+        63,
+        67
+      ],
+      "title": "医疗美容消费服务合同 · 单方解除权与冷静期费用",
+      "anchor": "第三条 单方解除权",
+      "applicable_conditions": "适用于具有风险性的消费服务合同冷静期及解除后已接受服务费用承担的参考；具体适用需结合服务类型与法律规定。",
+      "contract_types": [
+        "service"
+      ],
+      "summary": "示范文本约定合同签订之日起一定期限内为冷静期，并对已接受服务部分由消费者承担相应费用。"
+    },
+    {
+      "id": "model-service-provider-debt",
+      "source_id": "samr-service-2023",
+      "lines": [
+        82
+      ],
+      "title": "医疗美容消费服务合同 · 服务提供方合规义务",
+      "anchor": "第五条 乙方权利义务（三）",
+      "applicable_conditions": "适用于服务提供方遵守行业法律法规和诊疗规范、确保药品器械合规的约定参考。",
+      "contract_types": [
+        "service"
+      ],
+      "summary": "示范文本要求服务提供方严格遵守相关法律法规和诊疗规范，确保使用的药品和医疗器械经批准注册或备案。"
+    },
+    {
+      "id": "model-service-breach",
+      "source_id": "samr-service-2023",
+      "lines": [
+        95,
+        96
+      ],
+      "title": "医疗美容消费服务合同 · 违约责任（服务效果与配合义务）",
+      "anchor": "第七条 违约责任",
+      "applicable_conditions": "适用于服务合同中服务未达约定效果、消费者未如实告知或配合导致不利后果的责任分配参考。",
+      "contract_types": [
+        "service"
+      ],
+      "summary": "示范文本约定服务未达约定效果时服务方的修复、重作、减少费用、赔偿等责任，以及消费者未如实告知配合协助义务的后果。"
+    },
+    {
+      "id": "model-service-dispute",
+      "source_id": "samr-service-2023",
+      "lines": [
+        100,
+        101
+      ],
+      "title": "医疗美容消费服务合同 · 争议解决方式",
+      "anchor": "第八条 争议解决方式",
+      "applicable_conditions": "适用于服务合同争议解决条款参考；核对协商、调解及后续争议解决方式的选择填写。",
+      "contract_types": [
+        "service"
+      ],
+      "summary": "示范文本约定先协商或第三方调解，协商调解不成时选择约定的争议解决方式。"
+    },
+    {
+      "id": "model-lease-rent",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        64
+      ],
+      "title": "城镇房屋租赁合同 · 租金与税费",
+      "anchor": "第五条 租金（一）",
+      "applicable_conditions": "适用于城镇房屋租赁合同月租金、大写金额和税费承担的约定参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本要求载明月租金数额、大写金额、税费承担及租金是否包含税费。"
+    },
+    {
+      "id": "model-lease-deposit",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        76
+      ],
+      "title": "城镇房屋租赁合同 · 押金支付",
+      "anchor": "第六条 押金（一）",
+      "applicable_conditions": "适用于租赁合同押金金额、支付时点及担保范围约定的参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本约定承租人在签订合同时向出租人支付押金，用于保障租金及相关费用支付和合理使用房屋。"
+    },
+    {
+      "id": "model-lease-delivery-return",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        87,
+        88
+      ],
+      "title": "城镇房屋租赁合同 · 房屋交付与返还",
+      "anchor": "第八条 房屋交付及返还",
+      "applicable_conditions": "适用于租赁合同中房屋交付时间、迟延交付解除权及租期届满返还状态的约定参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本约定房屋交付时间及出租人迟延交付达约定期限时承租人的解除权，并明确租期届满或提前终止时返还房屋及附属设施状态。"
+    },
+    {
+      "id": "model-lease-confidentiality",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        108
+      ],
+      "title": "城镇房屋租赁合同 · 保密要求",
+      "anchor": "第十二条 保密要求",
+      "applicable_conditions": "适用于租赁合同订立过程中知悉的商业秘密和约定保密信息的保密义务参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本约定双方对订立合同过程中知悉的商业秘密及约定保密信息不得泄露或不正当使用，造成损失应赔偿。"
+    },
+    {
+      "id": "model-lease-breach",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        128,
+        130
+      ],
+      "title": "城镇房屋租赁合同 · 违约责任（提前收回、退租与逾期返还）",
+      "anchor": "第十五条 违约责任",
+      "applicable_conditions": "适用于租赁合同中提前收回房屋、提前退租通知和违约金，以及逾期返还房屋违约责任的约定参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本约定提前收回房屋或提前退租应提前书面通知并支付违约金，以及承租人逾期返还房屋的违约责任和自行收回条件。"
+    },
+    {
+      "id": "model-lease-dispute",
+      "source_id": "samr-lease-2025",
+      "lines": [
+        161
+      ],
+      "title": "城镇房屋租赁合同 · 法律适用与争议解决",
+      "anchor": "第十九条 法律适用及争议解决（二）",
+      "applicable_conditions": "适用于城镇房屋租赁合同争议解决方式选择及填写参考。",
+      "contract_types": [
+        "lease"
+      ],
+      "summary": "示范文本约定争议先由双方协商解决，协商不成时选择约定的争议解决方式。"
+    }
+  ]
+}

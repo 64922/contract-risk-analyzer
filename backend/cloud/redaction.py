@@ -27,6 +27,8 @@ _WORDS = """
 违约金 违约责任 违约 争议 协商 诉讼 仲裁 保密 义务 不得 披露 信息
 范围 出现 发生 签订 生效 签字 签署 盖章 姓名 公司 名称 主体 人民币 元
 超过 不超过 以内 以上 以下 比例 合计 全额 按时 一次性 或 和 未 对
+核验 已核验 待复核 复核 审核 依据 示范条款 示范 条款 状态 检查 检索 风险
+来源 参考 说明 内容 结果 提示 人工 核对 意见 法律
 """.split()
 _SAFE = re.compile("|".join(sorted(map(re.escape, _WORDS), key=len, reverse=True)) + r"|[，。；：、！？,.!?:;()%]")
 _NUMBERS = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
@@ -135,3 +137,64 @@ def redact(fragments: tuple[str, ...], sensitive: SensitiveValues) -> list[str] 
             return None
         result.append("".join(safe_parts))
     return result
+
+
+def safe_excerpt(text: str, *, max_chars: int = 160) -> str | None:
+    """截取仅由脱敏白名单词汇、标点与数字组成的最长连续片段，供本机拼接审核上下文。
+
+    返回值保证通过 `redact` 结构与词汇校验（数字外发时仍会替换为占位符），不会放行
+    未知字词、冒号表达式、身份字段赋值或超长内容。
+    """
+    if (
+        not isinstance(text, str) or not isinstance(max_chars, int)
+        or isinstance(max_chars, bool) or max_chars <= 0
+    ):
+        return None
+    limit = min(max_chars, _MAX_FRAGMENT)
+    normalized = _normalize(text)
+    segments: list[list[str]] = []
+    current: list[str] = []
+    current_words = 0
+
+    def finish() -> None:
+        nonlocal current, current_words
+        if current_words and not _IDENTITY_ASSIGNMENT.search("".join(current)):
+            segments.append(current)
+        current, current_words = [], 0
+
+    pos = 0
+    while pos < len(normalized):
+        match = _SAFE.match(normalized, pos) or _NUMBERS.match(normalized, pos)
+        if match is None:
+            finish()
+            pos += 1
+            continue
+        token = match.group()
+        if token == ":":
+            finish()
+            pos += 1
+            continue
+        current.append(token)
+        if token in _WORDS:
+            current_words += 1
+        pos = match.end()
+    finish()
+    if not segments:
+        return None
+    best = max(segments, key=lambda tokens: (sum(map(len, tokens)), -len(tokens)))
+    selected: list[str] = []
+    length = 0
+    for token in best:
+        if length + len(token) > limit:
+            break
+        selected.append(token)
+        length += len(token)
+    while selected:
+        excerpt = "".join(selected)
+        if (
+            any(token in _WORDS for token in selected)
+            and redact((excerpt,), SensitiveValues(empty_categories_verified=True)) is not None
+        ):
+            return excerpt
+        selected.pop()
+    return None

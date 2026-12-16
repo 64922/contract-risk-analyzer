@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @contextmanager
-def service(storage: Path, artifact_root: Path | None = None):
+def service(storage: Path, artifact_root: Path | None = None, env: dict[str, str] | None = None):
     with socket.socket() as resource:
         resource.bind(("127.0.0.1", 0))
         port = resource.getsockname()[1]
@@ -28,13 +28,16 @@ def service(storage: Path, artifact_root: Path | None = None):
     command = [sys.executable, "-m", "backend", "--storage-root", str(storage), "--port", str(port)]
     if artifact_root is not None:
         command += ["--artifact-root", str(artifact_root)]
+    environment = os.environ | {"PYTHONUTF8": "1"}
+    if env:
+        environment.update(env)
     with (storage / f"server-{port}.log").open("wb") as log:
         process = subprocess.Popen(
             command,
             cwd=ROOT,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env=os.environ | {"PYTHONUTF8": "1"},
+            env=environment,
         )
         try:
             for _ in range(100):
@@ -77,8 +80,10 @@ def run(storage: Path):
             page.locator('input[type="file"]').set_input_files(storage / filename)
             expect(page.get_by_role("heading", name="确认审查信息")).to_be_visible()
             cloud = page.get_by_role("checkbox", name="云端增强分析")
-            expect(cloud).to_be_disabled()
+            expect(cloud).to_be_enabled()
             expect(cloud).not_to_be_checked()
+            expect(page.get_by_text("云端分析尚未接入")).to_have_count(0)
+            expect(page.get_by_text("仅执行本地规则检查，跳过语义审查、依据检索与依据核验。")).to_be_visible()
             expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
             page.get_by_label("合同类型").select_option("service")
             page.get_by_label("甲方", exact=True).fill("确认后的主体")
@@ -139,6 +144,8 @@ def run(storage: Path):
             page.get_by_role("button", name=f"{filename} TXT 已保存").click()
             expect(page.get_by_text("第一条 设备交付后十日内验收。")).to_be_visible()
             expect(page.get_by_label("甲方", exact=True)).to_have_value("确认后的主体")
+            expect(page.get_by_role("checkbox", name="云端增强分析")).to_be_disabled()
+            expect(page.get_by_role("checkbox", name="云端增强分析")).not_to_be_checked()
 
             page.get_by_role("button", name="查看审查进度").click()
             expect(page.get_by_role("heading", name="审查部分完成")).to_be_visible()

@@ -1,6 +1,6 @@
 import {useState,useEffect,type ReactNode} from 'react'
 import {ArrowRight, Check, FileText, ShieldCheck} from 'lucide-react'
-import {ReactFlow,Position,Background,useReactFlow,useStore} from '@xyflow/react'
+import {ReactFlow,Position,Background,useReactFlow,useStoreApi} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {Art} from './Art'
 import {fileFormat,contractTypes,reviewStances,type Confirmation} from './contractApi'
@@ -68,8 +68,14 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
       imported.update({...imported.settings,party_roles:next})
      }}/></label>)}
    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={imported?imported.settings.cloud_enabled??false:cloud}
-    disabled={!!imported} onChange={()=>set({...task,cloud:!cloud})}/></label>
-   <p>{imported?'真实合同的云端分析尚未接入。':cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
+    disabled={locked} onChange={e=>{
+     if(imported)imported.update({...imported.settings,cloud_enabled:e.target.checked})
+     else set({...task,cloud:!cloud})
+    }}/></label>
+   <p>{imported?(imported.saved
+     ?(imported.settings.cloud_enabled?'此记录已固定开启云端增强；重审时可重新选择。':'此记录已固定关闭云端增强；重审时可重新选择。')
+     :(imported.settings.cloud_enabled?'开启后仅发送本地脱敏后的必要片段；无密钥、计价未核验、脱敏失败或调用失败时保留本地规则结果并标明未完成检查。':'仅执行本地规则检查，跳过语义审查、依据检索与依据核验。'))
+    :cloud?'模拟主体脱敏后检索及语义核验，原型不外发数据。':'仅执行本地规则检查，跳过语义分析及检索。'}</p>
    {imported?.saved&&<div className="bar"><button onClick={imported.openReader}>查看正文</button>
     {imported.openProgress&&<button onClick={imported.openProgress}>查看审查进度</button>}
    </div>}
@@ -91,9 +97,22 @@ const stages=[
  ['result','生成结果','整理清单',6,875,110]
 ] as const
 function FitGraph(){
- const width=useStore(s=>s.width)
+ const store=useStoreApi()
  const {fitView}=useReactFlow()
- useEffect(()=>{if(width)void fitView({padding:.06})},[width,fitView])
+ useEffect(()=>{
+  let timers:ReturnType<typeof setTimeout>[]=[]
+  const schedule=()=>{
+   timers.forEach(clearTimeout)
+   // 等待浏览器布局与节点测量完成后重新适配，避免大窗口切至笔记本尺寸时节点被裁切。
+   timers=[50,200,500].map(delay=>setTimeout(()=>void fitView({padding:.06}),delay))
+  }
+  const unsubscribe=store.subscribe((state,previous)=>{
+   if(state.width!==previous.width||state.height!==previous.height)schedule()
+  })
+  window.addEventListener('resize',schedule)
+  schedule()
+  return ()=>{timers.forEach(clearTimeout);unsubscribe();window.removeEventListener('resize',schedule)}
+ },[store,fitView])
  return null
 }
 
@@ -170,14 +189,18 @@ export function ScanReview({id,filename,settings,metadataError,retryMetadata,bac
   completed:'审查完成',partial:'审查部分完成',failed:'审查失败',cancelled:'审查已取消'}
  const streamStatus={open:'',loading:'正在连接进度…',reconnecting:'连接中断，正在恢复进度…',error:'暂时无法连接进度。'}
  const side=settings?stance[reviewStances.indexOf(settings.stance)]:undefined
- const caption=[filename,side&&side+'视角',settings&&(settings.cloud_enabled?'已选择增强 · 云端步骤未就绪':'本地模式'),
+ const caption=[filename,side&&side+'视角',settings&&(settings.cloud_enabled?'增强模式 · 云端检查按节点执行':'本地模式'),
   snapshot&&`已完成 ${snapshot.completed} / ${workflowNodes.length} 个节点`].filter(Boolean).join('　·　')
+ const failedChecks=settings?.cloud_enabled
+  ?workflowNodes.filter(id=>['semantics','retrieval','verification'].includes(id)&&stage(id)?.status==='failed')
+  :[]
  return <Pipeline title={status?titles[status]:'读取审查任务'} mode="本机审查" caption={caption} cloud={!!settings?.cloud_enabled}
   state={i=>status==='failed'&&stage(i)?.status==='waiting'?'未执行':labels[stage(i)?.status??'waiting']}
   duration={i=>{const ms=stage(i)?.elapsed_ms;return ms==null?'':`${ms} ms`}}
   summary={i=>stage(i)?.summary||(queued?'等待执行':'尚无输出')}
   actions={<>
    <button disabled={busy||status==='cancelling'} onClick={active?()=>void control('cancel'):back}>{active?'取消审查':backLabel}</button>
+   {failedChecks.length>0&&<span role="alert">云端检查未完成：{failedChecks.map(id=>stages.find(([key])=>key===id)![1]).join('、')}。已保留本地规则结果。</span>}
    {!settings&&(metadataError?<><span role="alert">{metadataError}</span><button onClick={retryMetadata}>重试读取合同</button></>:<span role="status">正在读取合同信息…</span>)}
    {streamStatus[connection]&&<span role="status">{streamStatus[connection]}</span>}
    {message&&<span role="alert">{message}</span>}

@@ -2,17 +2,15 @@ import {useEffect,useState} from 'react'
 import {Search, Trash2, BookOpen, Cpu, ExternalLink} from 'lucide-react'
 import {analyze,amounts,stance,contracts,type Task} from './samples'
 import {contractTypes,reviewStances,fileFormat,listArchive,deleteReview,type SavedSummary} from './contractApi'
+import {listKnowledge,readKnowledge,searchKnowledge,knowledgeModes,type KnowledgeItem,type KnowledgeMode} from './knowledgeApi'
+import {getSettings,saveSettings,getSystemStatus,testCloudConnection,type AppSettings,type SystemStatus} from './settingsApi'
+import {safeSourceUrl} from './safeUrl'
 
-const knowledge=[
- ['审查规则','买卖','PAY-001 · 回款周期','核对付款期限和起算条件。示例中收款方等待 180 日，需确认是否影响资金安排。','付款 回款 账期 资金'],
- ['示范条款','买卖','分期支付安排','甲方应在验收后 30 日内支付尾款，并在转账后提供银行回单。','付款 回款 账期 支付'],
- ['法规索引','买卖','合同编 · 买卖合同','这是法规索引样张。正式版本须核验来源、版本与适用条件，当前不提供条文结论。','付款 买卖'],
- ['示范条款','服务','服务成果交付','双方应依据附件列明的功能清单进行验收。','验收 服务 交付'],
- ['审查规则','服务','ACC-001 · 验收标准','检查验收是否有双方可核对的明确条件。','验收 服务 交付'],
- ['审查规则','租赁','DEP-001 · 押金返还','核对退租后的押金退还期限、收款账户和扣款条件。','租赁 押金 退租'],
- ['审查规则','通用','BRE-002 · 违约金','核对计费基数、计费期间及累计上限。','违约金 逾期'],
- ['审查规则','通用','SEM-003 · 合同变更','检查单方变更是否影响工期及费用。','修改 变更 调整']
-]
+const categoryChoices=[['','全部知识'],['law','法规索引'],['model_clause','示范条款'],['rule','审查规则']] as const
+const kindChoices=[['','全部'],['sale','买卖'],['service','服务'],['lease','租赁'],['common','通用']] as const
+const categoryLabels:Record<string,string>={law:'法规索引',model_clause:'示范条款',rule:'审查规则'}
+const typeLabels:Record<string,string>={sale:'买卖',service:'服务',lease:'租赁',common:'通用'}
+const modeLabels=['关键词','向量','混合检索']
 
 export function LibraryPage(){
  const [query,set]=useState('付款')
@@ -20,30 +18,104 @@ export function LibraryPage(){
  const [kind,filter]=useState('')
  const [method,mode]=useState(2)
  const [selected,pick]=useState('')
- const q=query.trim().toLowerCase()
- const items=knowledge.map(item=>{
-  const exact=(item[2]+item[3]).toLowerCase().includes(q)
-  const semantic=item[4].includes(q)
-  return {item,exact,semantic,weight:[+exact,+semantic,+exact + +semantic][method]}
- }).filter(({item,weight})=>weight&&item[0].includes(category)&&item[1].includes(kind)).sort((a,b)=>b.weight-a.weight)
- const current=items.find(r=>r.item[2]===selected)?.item??items[0]?.item
+ const [items,load]=useState<KnowledgeItem[]>([])
+ const [version,setVersion]=useState('')
+ const [message,notice]=useState('')
+ const [loading,setLoading]=useState(true)
+ const [searchError,setSearchError]=useState('')
+ const [attempt,retry]=useState(0)
+ const [detail,setDetail]=useState<KnowledgeItem|null>(null)
+ const [detailLoading,setDetailLoading]=useState(false)
+ const [detailError,setDetailError]=useState('')
+ const [detailAttempt,detailRetry]=useState(0)
+ const [detailId,setDetailId]=useState('')
+ const current=items.find(item=>item.id===selected)??items[0]
+ const activeId=current?.id??''
+ const searchMode:KnowledgeMode=knowledgeModes[method]
+ useEffect(()=>{
+  const controller=new AbortController()
+  setLoading(true)
+  setSearchError('')
+  const trimmed=query.trim()
+  const pending=trimmed
+   ?searchKnowledge({query:trimmed,mode:searchMode,category:category||undefined,contract_type:kind||undefined,limit:8},controller.signal)
+   :listKnowledge({category:category||undefined,contract_type:kind||undefined},controller.signal)
+  pending.then(data=>{
+   if(controller.signal.aborted)return
+   load(data.items)
+   setVersion(data.version)
+   notice('message'in data&&typeof data.message==='string'?data.message:'')
+  }).catch(error=>{
+   if(controller.signal.aborted)return
+   load([])
+   notice('')
+   setSearchError(error instanceof Error?error.message:'无法读取知识资料，请稍后重试。')
+  }).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+  return ()=>controller.abort()
+ },[query,category,kind,method,attempt])
+ useEffect(()=>{
+  if(!activeId){
+   setDetail(null)
+   setDetailError('')
+   setDetailId('')
+   setDetailLoading(false)
+   return
+  }
+  const controller=new AbortController()
+  setDetail(null)
+  setDetailError('')
+  setDetailLoading(true)
+  readKnowledge(activeId,controller.signal).then(data=>{
+   if(controller.signal.aborted)return
+   setDetail(data.item)
+   setDetailId(activeId)
+  }).catch(error=>{
+   if(controller.signal.aborted)return
+   setDetailError(error instanceof Error?error.message:'无法读取知识条目，请稍后重试。')
+  }).finally(()=>{if(!controller.signal.aborted)setDetailLoading(false)})
+  return ()=>controller.abort()
+ },[activeId,detailAttempt])
+ const markers=(item:KnowledgeItem)=>{
+  if(!query.trim()||!('matched_by'in item))return ''
+  const hit=(item as KnowledgeItem&{matched_by:string[]}).matched_by
+  const parts:string[]=[]
+  if(hit.includes('keyword'))parts.push('关键词')
+  if(hit.includes('vector'))parts.push('语义相关')
+  return parts.join(' ')
+ }
+ const emptyText=message||'未找到资料，请修改关键词或清除筛选。'
+ const detailUrl=safeSourceUrl(detail?.source.url)
  return <div className="tools">
   <h2><BookOpen/>知识检索</h2>
   <div className="sheet bar"><Search size={18}/><input aria-label="检索知识" placeholder="输入付款、验收、押金或规则编号" value={query} onChange={e=>set(e.target.value)}/>
   <div className="choices">{['关键词','向量','混合检索'].map((n,i)=><button key={n} aria-pressed={method===i} onClick={()=>mode(i)}>{n}</button>)}</div></div>
-  <p>演示检索 · 关键词匹配原文，向量模式用预设关联词模拟，混合模式优先展示两路均命中的资料。</p>
+  <p>{version?`知识库 ${version} · ${modeLabels[method]} · 结果按相关度排序，标记表示命中路径。`:`知识库检索 · ${modeLabels[method]} · 仅展示本机可核验来源，未命中时不虚构依据。`}</p>
   <div className="knowledge">
    <div className="sheet"><h3>知识分类</h3>
-    {['','法规索引','示范条款','审查规则'].map(t=><button key={t} className="datum" aria-pressed={t===category} onClick={()=>choose(t)}>{t||'全部知识'}</button>)}
-    <label>合同类型<select value={kind} onChange={e=>filter(e.target.value)}><option value="">全部</option>{['买卖','服务','租赁','通用'].map(n=><option key={n}>{n}</option>)}</select></label>
+    {categoryChoices.map(([value,label])=><button key={value} className="datum" aria-pressed={value===category} onClick={()=>choose(value)}>{label}</button>)}
+    <label>合同类型<select value={kind} onChange={e=>filter(e.target.value)}><option value="">全部</option>{kindChoices.slice(1).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
     <button className="link" onClick={()=>{set('');choose('');filter('')}}>清除筛选</button></div>
-   <div className="sheet"><h3>检索结果 · {items.length}</h3>
-    {items.map(({item,semantic,exact},i)=><button className="datum" key={item[2]} aria-pressed={current===item} onClick={()=>pick(item[2])}>
-     0{i+1}　{item[2]}<span>{item[0]}　{exact&&method!==1?'关键词 ':''}{semantic&&method!==0?'语义相关':''}</span></button>)}
-    {!current&&<p>未找到资料，请修改关键词或清除筛选。</p>}</div>
-   <div className="paper">{current?<><small>{current[0]}　/　{current[1]}</small><h2>{current[2]}</h2>{current[3]}
-   <hr className="my-6"/><p>来源 · 契衡演示资料 V2</p>
-   <a className="link" href={current[0]==='法规索引'?'https://flk.npc.gov.cn/':'https://htsfwb.samr.gov.cn/'} target="_blank" rel="noreferrer">前往公开资料库检索 <ExternalLink size={14}/></a></>:'请选择一条资料'}</div>
+   <div className="sheet"><h3>检索结果 · {loading||searchError?'—':items.length}</h3>
+    {loading&&<p role="status">正在检索本机知识库…</p>}
+    {searchError&&<p role="alert">{searchError} <button onClick={()=>retry(value=>value+1)}>重试</button></p>}
+    {!loading&&!searchError&&items.map((item,i)=><button className="datum" key={item.id} aria-pressed={activeId===item.id} onClick={()=>pick(item.id)}>
+     {String(i+1).padStart(2,'0')}　{item.title}<span>{categoryLabels[item.category]}{markers(item)?'　'+markers(item):''}</span></button>)}
+    {!loading&&!searchError&&!items.length&&<p>{emptyText}</p>}</div>
+   <div className="paper">{detailLoading?<p role="status">正在读取知识条目…</p>:
+    detailError?<p role="alert">{detailError} <button onClick={()=>detailRetry(value=>value+1)}>重试</button></p>:
+    detail&&detailId===activeId?<><small>{categoryLabels[detail.category]}　/　{detail.contract_types.map(kind=>typeLabels[kind]??kind).join('、')}</small>
+     <h2>{detail.title}</h2>{detail.body.split('\n').map((line,i)=><p key={i}>{line}</p>)}
+     <hr className="my-6"/>
+     <p>来源 · {detail.source.publisher} · {detail.source.title}</p>
+     <p>版本 · {detail.version}</p>
+     <p>条款锚点 · {detail.clause_anchor}</p>
+     <p>适用条件 · {detail.applicable_conditions}</p>
+     <p>来源摘要 · {detail.source.summary}</p>
+     <p>获取日期 · {detail.source.retrieved_at} · 快照 {detail.source.snapshot} · 摘要 {detail.source.snapshot_sha256.slice(0,12)}…</p>
+     {detailUrl
+      ?<a className="link" href={detailUrl} target="_blank" rel="noreferrer">查看公开来源 <ExternalLink size={14}/></a>
+      :<p>来源快照 · {detail.source.snapshot}</p>}</>:
+    <p>{searchError||(!loading&&!items.length&&!!query.trim())?'暂无资料可显示。':'请选择一条资料'}</p>}</div>
   </div>
  </div>
 }
@@ -144,19 +216,112 @@ export function Archive({tasks,remove,open,local}:{
  </div>
 }
 
-export function Settings({cloud,toggle,count,manage,offlinePreview}:{cloud:boolean,toggle:()=>void,count:number|null,manage:()=>void,offlinePreview:boolean}){
+type SettingsLoad =
+ |{status:'loading'}
+ |{status:'ready',settings:AppSettings,data:SystemStatus}
+ |{status:'error',message:string}
+type ConnectionResult={status:string,message:string}
+const modelNames=['MacBERT-CRF','BiLSTM-CRF','MacBERT','BGE 中文向量模型']
+const formatBytes=(bytes:number)=>`${(bytes/1024**3).toFixed(1)} GB`
+
+export function Settings({cloud,onCloudChange,count,manage,offlinePreview}:{
+ cloud:boolean,onCloudChange:(value:boolean)=>void,count:number|null,manage:()=>void,offlinePreview:boolean,
+}){
  const [tab,select]=useState(0)
- const [tested,test]=useState(false)
+ const [load,setLoad]=useState<SettingsLoad>({status:'loading'})
+ const [attempt,retry]=useState(0)
+ const [saving,setSaving]=useState(false)
+ const [saveError,setSaveError]=useState('')
+ const [testing,setTesting]=useState(false)
+ const [connection,setConnection]=useState<ConnectionResult|null>(null)
+ const [testError,setTestError]=useState('')
+ useEffect(()=>{
+  if(offlinePreview)return
+  const controller=new AbortController()
+  setLoad({status:'loading'})
+  Promise.all([getSettings(controller.signal),getSystemStatus(controller.signal)])
+   .then(([settings,status])=>{
+    if(controller.signal.aborted)return
+    setLoad({status:'ready',settings,data:status})
+    onCloudChange(settings.cloud_enhancement_default)
+   })
+   .catch(error=>{
+    if(!controller.signal.aborted)setLoad({
+     status:'error',message:error instanceof Error?error.message:'无法读取本机设置与运行状态，请重试。',
+    })
+   })
+  return ()=>controller.abort()
+ },[offlinePreview,attempt,onCloudChange])
+ async function updateCloud(next:boolean){
+  if(load.status!=='ready')return
+  const previous=load.settings
+  setSaving(true)
+  setSaveError('')
+  setLoad({...load,settings:{...previous,cloud_enhancement_default:next}})
+  try{
+   const saved=await saveSettings(next)
+   setLoad(current=>current.status==='ready'?{...current,settings:saved}:current)
+   onCloudChange(saved.cloud_enhancement_default)
+  }catch(error){
+   setLoad(current=>current.status==='ready'?{...current,settings:previous}:current)
+   setSaveError(error instanceof Error?error.message:'无法保存本机设置，请重试。')
+  }finally{
+   setSaving(false)
+  }
+ }
+ async function checkConnection(){
+  setTesting(true)
+  setTestError('')
+  setConnection(null)
+  try{
+   setConnection(await testCloudConnection())
+  }catch(error){
+   setTestError(error instanceof Error?error.message:'无法完成连接测试，请重试。')
+  }finally{
+   setTesting(false)
+  }
+ }
+ const state=load.status==='ready'?load:null
  return <div className="tools"><h2>系统设置</h2><div className="prefs">
   <div className="sheet">{['模型服务','云端与隐私','本机存储'].map((n,i)=><button className="datum" key={n} aria-pressed={tab===i} onClick={()=>select(i)}>{n}</button>)}</div>
   <div className="sheet tools">
-   {tab===0&&<><h3><Cpu/>本地推理环境</h3><p>设备记录 · RTX 4060 Laptop / 8 GB　实时 GPU 状态未连接</p>
-    {['MacBERT-CRF','BiLSTM-CRF','MacBERT','BGE 中文向量模型'].map(n=><div className="bar record" key={n}>{n}<span>尚未加载</span></div>)}</>}
-   {tab===1&&<><label className="cloud">默认启用云端增强演示<input type="checkbox" checked={cloud} onChange={toggle}/></label>
-    <p>仅模拟脱敏和调用流程。当前没有发送任何合同内容。</p>
-    <button className="primary" onClick={()=>test(true)}>检查 DeepSeek 连接</button>
-    {tested&&<p role="status">原型未连接后端，无法发起真实连接测试。</p>}</>}
-   {tab===2&&<><h3>审查记录 · {count??'—'} 份</h3><p>{offlinePreview?'数据仅保留在当前页面，刷新即恢复。磁盘可用空间待接入本地服务。':'审查记录存储在本机。'}</p><button className="primary" onClick={manage}>管理记录</button></>}
+   {!offlinePreview&&load.status==='loading'&&<p role="status">正在读取本机设置与运行状态…</p>}
+   {!offlinePreview&&load.status==='error'&&<p role="alert">{load.message} <button className="link" onClick={()=>retry(value=>value+1)}>重试</button></p>}
+   {(offlinePreview||state)&&tab===0&&(offlinePreview?<><h3><Cpu/>本地推理环境</h3>
+    <p>离线预览 · 无法连接本机服务，GPU、CUDA 与模型状态未接入。</p>
+    {modelNames.map(n=><div className="bar record" key={n}>{n}<span>未接入</span></div>)}</>:state&&<><h3><Cpu/>本地推理环境</h3>
+    <p>{state.data.gpu.status==='available'
+     ?`GPU 可用 · ${state.data.gpu.device} · CUDA ${state.data.gpu.cuda_version}${state.data.gpu.memory_total_bytes?` · ${formatBytes(state.data.gpu.memory_total_bytes)}`:''}`
+     :`GPU/CUDA 不可用 · ${state.data.gpu.reason}`}</p>
+    <p>状态来源 · {state.data.gpu.source}</p>
+    {state.data.models.map(model=><div className="bar record" key={model.id}>{model.name}
+     <span>{model.available?(model.loaded?'已加载 · 当前进程':'已就绪 · 尚未加载'):`不可用 · ${model.reason}`}</span>
+    </div>)}
+    <p>模型状态来源 · 锁定摘要与模型文件；加载状态仅统计当前服务进程。</p></>)}
+   {(offlinePreview||state)&&tab===1&&(offlinePreview?<>
+    <label className="cloud">默认启用云端增强<input type="checkbox" checked={cloud} onChange={()=>onCloudChange(!cloud)}/></label>
+    <p>离线预览 · 无法连接本机服务，设置不会保存，也不会发送任何内容。</p>
+    <button className="primary" onClick={()=>setConnection({status:'offline',message:'离线预览无法连接本机服务，无法发起连接测试。'})}>检查 DeepSeek 连接</button>
+    {(connection||testError)&&<p role={testError?'alert':'status'}>{testError||connection?.message}</p>}</>:state&&<>
+    <label className="cloud">默认启用云端增强<input type="checkbox" checked={state.settings.cloud_enhancement_default} disabled={saving} onChange={e=>void updateCloud(e.target.checked)}/></label>
+    <p>开启后仅发送经本地脱敏的必要片段；无法安全脱敏时停止外发。默认关闭，历史审查记录不受影响。</p>
+    {state.settings.warning&&<p role="alert">{state.settings.warning}</p>}
+    {saveError&&<p role="alert">{saveError}</p>}
+    {saving&&<p role="status">正在保存设置…</p>}
+    <button className="primary" disabled={testing} onClick={()=>void checkConnection()}>{testing?'正在检查连接…':'检查 DeepSeek 连接'}</button>
+    {(connection||testError)&&<p role={testError?'alert':'status'}>{testError||connection?.message}</p>}</>)}
+   {(offlinePreview||state)&&tab===2&&(offlinePreview?<>
+    <h3>审查记录 · {count??'—'} 份</h3>
+    <p>离线预览 · 数据仅保留在当前页面，刷新即恢复；磁盘与本机记录状态未接入。</p>
+    <button className="primary" onClick={manage}>管理记录</button></>:state&&<>
+    <h3>审查记录 · {state.data.records.available?state.data.records.review_count??'—':'—'} 份</h3>
+    {state.data.records.available
+     ?<p>待处理风险 · {state.data.records.pending_count??0} 项　·　来源 · {state.data.records.source}</p>
+     :<p role="alert">{state.data.records.reason}　·　来源 · {state.data.records.source}</p>}
+    {state.data.storage.available
+     ?<p>本机存储盘 · 可用 {formatBytes(state.data.storage.free_bytes??0)} / 共 {formatBytes(state.data.storage.total_bytes??0)}（已用 {formatBytes(state.data.storage.used_bytes??0)}）　·　来源 · {state.data.storage.source}</p>
+     :<p role="alert">{state.data.storage.reason}　·　来源 · {state.data.storage.source}</p>}
+    <button className="primary" onClick={manage}>管理记录</button></>)}
   </div>
  </div></div>
 }

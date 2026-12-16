@@ -8,8 +8,17 @@ type Severity=keyof typeof severityNames
 type Decision=keyof typeof decisionNames
 type Evidence={kind:'excerpt',anchors:Span[]}
  |{kind:'missing',anchors:Span[],scope:{start:number,end:number,clause_label:string}}
-type RiskSource={rule_id?:string,source:string,title:string,trigger:string,evidence:Evidence}
-type Suggestion={start:number,end:number,text:string,replacement:string}
+export type Citation={
+ item_id:string,title:string,category:string,version:string,clause_anchor:string,
+ applicable_conditions:string,quote:string,
+ source:{publisher:string,title:string,url:string|null,snapshot:string,snapshot_sha256:string,retrieved_at:string,summary:string},
+}
+export type Verification={status:'verified'|'pending_review'|'unverified',note:string,citations:Citation[]}
+export type RiskSource={
+ rule_id?:string,source_id?:string,source:string,title:string,trigger:string,evidence:Evidence,
+ verification?:Verification,
+}
+export type Suggestion={start:number,end:number,text:string,replacement:string}
 export type Risk={
  id:string,party:'party_a'|'party_b'|'both',title:string,severity:Severity,points:number,
  location:{kind:'excerpt',start:number,end:number}|{kind:'missing',clause_label:string},
@@ -24,6 +33,18 @@ type Risks={status:'pending'|'unavailable',message:string}|{
 const count=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0
 const range=(value:Record<string,unknown>,source:string[])=>count(value.start)&&count(value.end)
  &&value.start<value.end&&value.end<=source.length
+const nullableText=(value:unknown)=>value===null||typeof value==='string'
+export const isCitation=(value:unknown)=>record(value)
+ &&typeof value.item_id==='string'&&typeof value.title==='string'&&typeof value.category==='string'
+ &&typeof value.version==='string'&&typeof value.clause_anchor==='string'
+ &&typeof value.applicable_conditions==='string'&&typeof value.quote==='string'
+ &&record(value.source)&&typeof value.source.publisher==='string'&&typeof value.source.title==='string'
+ &&nullableText(value.source.url)&&typeof value.source.snapshot==='string'
+ &&typeof value.source.snapshot_sha256==='string'&&typeof value.source.retrieved_at==='string'
+ &&typeof value.source.summary==='string'
+const isVerification=(value:unknown)=>record(value)
+ &&['verified','pending_review','unverified'].includes(String(value.status))
+ &&typeof value.note==='string'&&Array.isArray(value.citations)&&value.citations.every(isCitation)
 
 function valid(value:unknown,source:string[]):value is Risks{
  if(!record(value)||typeof value.message!=='string')return false
@@ -43,6 +64,8 @@ function valid(value:unknown,source:string[]):value is Risks{
    &&Array.isArray(risk.sources)&&risk.sources.length>0&&risk.sources.every(item=>
     record(item)&&typeof item.source==='string'&&typeof item.title==='string'&&typeof item.trigger==='string'
     &&(item.rule_id===undefined||typeof item.rule_id==='string')
+    &&(item.source_id===undefined||typeof item.source_id==='string')
+    &&(item.verification===undefined||isVerification(item.verification))
     &&record(item.evidence)&&Array.isArray(item.evidence.anchors)
     &&item.evidence.anchors.every(anchor=>record(anchor)&&span(anchor,source))
     &&(item.evidence.kind==='excerpt'&&item.evidence.anchors.length>0

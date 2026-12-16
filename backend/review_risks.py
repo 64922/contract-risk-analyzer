@@ -88,24 +88,41 @@ def fuse_findings(review_id, body, findings, parsed=None):
     return sorted(risks, key=lambda risk: (risk["location"].get("start", len(body)), risk["id"]))
 
 
-def persist_snapshot(db, review, body, run, parsed=None):
-    existing = db.get(ReviewRiskSnapshot, review.id)
-    if existing is not None:
-        return existing
-    risks = fuse_findings(review.id, body, run["findings"], parsed)
+def persist_snapshot(db, review, body, run, parsed=None, semantic_findings=None):
+    findings = list(run["findings"])
+    if semantic_findings:
+        findings.extend(semantic_findings)
+    risks = fuse_findings(review.id, body, findings, parsed)
+    if review.cloud_enabled:
+        # 开启云端增强时，每项来源都保留核验状态；后续核验节点会更新。
+        for risk in risks:
+            for source in risk["sources"]:
+                source.setdefault("verification", {
+                    "status": "pending_review", "note": "等待依据核验。", "citations": [],
+                })
     raw = sum(risk["points"] for risk in risks)
     high = sum(risk["severity"] == "high" for risk in risks)
-    snapshot = ReviewRiskSnapshot(review_id=review.id, payload={
+    payload = {
         "status": "available", "coverage": run["coverage"], "message": run.get("message", ""),
+        "rule_message": run.get("message", ""), "rule_coverage": run["coverage"],
         "rule_version": run.get("version"), "score": min(100, raw), "uncapped_score": raw,
         "high_count": high, "risks": risks,
-    }, decisions={})
-    db.add(snapshot)
+    }
+    existing = db.get(ReviewRiskSnapshot, review.id)
+    if existing is None:
+        snapshot = ReviewRiskSnapshot(review_id=review.id, payload=payload, decisions={})
+        db.add(snapshot)
+    else:
+        snapshot = existing
+        # 重试补齐语义结果时重建风险清单，保留既有处理决定并按风险标识重新关联。
+        snapshot.payload = payload
     review.risk_level = max((risk["severity"] for risk in risks), key=POINTS.__getitem__, default="low")
     review.score = snapshot.payload["score"]
     review.risk_count = len(risks)
     review.risk_coverage = run["coverage"]
-    review.pending_count = len(risks)
+    review.pending_count = sum(
+        snapshot.decisions.get(risk["id"], {}).get("state", "pending") == "pending" for risk in risks
+    )
     return snapshot
 
 

@@ -8,7 +8,7 @@
 
 ```text
 $implement-spec
-按仓库分批执行规范执行 Spec #1 的第五批。先核对第四批交接、`checkpoint-04` 和 GitHub 原生依赖，完成本批验收后停止。
+按仓库分批执行规范执行 Spec #1 的第六批。先核对第五批交接、`checkpoint-05` 和 GitHub 原生依赖，完成本批验收后停止。
 ```
 
 若本轮中断，明确指定“继续第 N 批”，先核对集成分支、已合并提交、GitHub 状态、工作树和持久化产物。若会话在另一台机器上且缺少本地开发分支或数据，先恢复相应成果，不能从 main 重做已验收工作。
@@ -21,7 +21,7 @@ $implement-spec
 | 2 | #5、#6、#7 | 已验收 | `checkpoint-02` | [第二批交接](#第二批交接) |
 | 3 | #8、#9、#10 | 已验收（恢复轮独立条款召回 77.27%） | `checkpoint-03` | [第三批恢复交接](#第三批恢复交接) |
 | 4 | #11、#12、#13、#18 | 已验收 | `checkpoint-04` | [第四批交接](#第四批交接) |
-| 5 | #4、#15、#16、#17、#20 | 未开始 | `checkpoint-05` | — |
+| 5 | #4、#15、#16、#17、#20 | 已验收 | `checkpoint-05` | [第五批交接](#第五批交接) |
 | 6 | #19、#21 | 未开始 | `checkpoint-06` | — |
 
 状态可记为未开始、进行中、受阻、验收通过待归档、已验收。只有对应标签和验收证据均可核实时才认定本批完成。每轮主智能体更新上表和下一轮说明，按下方格式追加记录，保留前轮历史。技术细节见[执行规范](execution-policy.md)，任务范围见[批次计划](batch-plan.md)。
@@ -264,3 +264,41 @@ python -m contract_nlp.evaluation evaluate --dataset $dataset --storage $storage
 本地验收先记录于 `e34177a`。2026 年 12 月 16 日按依赖顺序发表验收记录，回读确认 #11、#12、#13、#18 均已关闭，父任务 #1 仍开放。代码和测试产物留在本地。[#11 验收留言](https://github.com/64922/contract-risk-analyzer/issues/11#issuecomment-7741255677) · [#12 验收留言](https://github.com/64922/contract-risk-analyzer/issues/12#issuecomment-7741258928) · [#13 验收留言](https://github.com/64922/contract-risk-analyzer/issues/13#issuecomment-7741262859) · [#18 验收留言](https://github.com/64922/contract-risk-analyzer/issues/18#issuecomment-7741265550) · [父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1)
 
 五个本轮临时工作树均已合入且无未提交文件，经核对后解除关联并移除。各分支、主仓库和 `storage/tests/04/` 验收产物均保留。带注释的本地标签 `checkpoint-04` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-04^{commit}'` 核验。第 5 批等待用户另行指令。
+
+## 第五批交接
+
+2026 年 12 月 16 日在 `codex/integration` 完成第 5 批本地验收。起点 `a2ed09e5b4f8d135b45146d81eab55a32c8818de` 对应 `checkpoint-04`，技术验收提交为 `2e74e3caf6d1338c9fcdc7ad7f2284b31d9aad1e`。依赖提交 `1604082` 统一安装 `faiss-cpu==1.16.1`、`rank-bm25==0.2.2`、`jieba==0.42.1`、`langgraph==1.3.3`。GitHub 原生依赖已核对：#4 无阻塞，#20 前置 #7/#14、#15 前置 #4/#7/#12/#14、#17 前置 #4/#11/#14、#16 前置 #13/#15 均已满足。实际按 #4 与 #20 并行、#4 合入后 #15、#15 合入后 #16、再 #17 顺序在本地调度（#15/#16/#17 共享迁移链与前端阅读器，串行避免冲突）。
+
+| Issue | 实现提交 | 合并提交 | 交付行为 |
+| --- | --- | --- | --- |
+| #4 | `52ee82b` | `8bdca60` | 三类真实知识来源共 111 条（法规 70、示范条款 16、业务规则 25），BM25、BGE+FAISS、RRF 三种检索与 V2 知识库页接入，来源回查及索引/来源失效反馈。 |
+| #20 | `1b92f45` | `6b721f7` | 设置持久化、实际 GPU/CUDA/模型/磁盘/记录状态、安全连接测试与增强默认开关；凭据与预算不暴露，切换不改历史任务。 |
+| #15 | `09a4eff` | `978d761` | LangGraph 编排风险审查与依据核验智能体，白名单工具与限次限时，结构化/原文/引用校验，证据不足待复核、降级保留本地规则结果、`0008_review_agents` 迁移与进度图/核验展示。 |
+| #16 | `77e591b`、`cd19b74` | `aae6565`、`cd19b74` | 按需条款修订智能体（LangGraph），结合立场、原文、核验与范本，展示差异/原因/影响/依据及无充分依据提示，采纳/忽略/恢复仅当前任务，`0009_review_revisions` 迁移。 |
+| #17 | `1c93308` | `c634b56` | 任务内合同问答（快捷/自由提问）、SSE 流式、取消、引用定位与知识来源回查、历史持久化与相似合同隔离，云端关闭/失败/证据不足说明限制，`0010_contract_qa` 迁移与 V2 AI 问答页。 |
+
+### 审查和验收
+
+- 对 `checkpoint-04...c634b56` 执行 `code-review` 双轴审查。工程规范轴发现测试文件超 500 行、BGE 进程内加载未标记、问答取消竞态/异常误记取消、跨层私有导入及重复/未使用参数/前端链接校验/文档矛盾；Spec 轴发现语义审查未读取本地规则/要素结果、条款修订未将核验与范本纳入模型输入且未经 LangGraph、核验/修订/问答未核对适用条件、仓库来源与查询集换行字节与正式清单/文档不一致、测试首行乱码。修复提交 `dbebf0b`（12 个提交，含来源与规则快照原始字节固定、统一检索器加载并标记 BGE、问答终态原子更新与异常安全失败、公共 `evidence` 适用条件/引用校验、语义白名单读取本地规则/要素上下文、修订真实 LangGraph 图与脱敏核验/范本上下文、共享云调用/错误/敏感值/检索辅助、前端安全 URL 校验、拆分测试与文档同步）经 `2e74e3c` 合入。复核未发现阻塞项或残留越界。
+- Python 3.11.18 `contract-risk` 环境设置 `PYTHONUTF8=1`、`HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`CUDA_VISIBLE_DEVICES=-1`、`CONTRACT_RISK_TEST_ARTIFACTS=D:/contract-risk-analyzer/storage`，运行 `python -m pytest -p no:cacheprovider --basetemp D:/contract-risk-analyzer/storage/tests/05/final/run/pytest -q`：**263 passed**，532.84 秒，1 条既有 jieba `pkg_resources` 弃用提示；日志 `storage/tests/05/final/run/pytest.log`。`python -m pip check` 通过；`git -c core.whitespace=cr-at-eol diff --check checkpoint-04...HEAD` 与 `git diff --exit-code baseline-v2 -- docs/ui-v2` 均通过（日志同目录）。
+- pnpm 11.25.0 下 `corepack pnpm --dir frontend run typecheck`、`corepack pnpm --dir frontend run build` 通过（既有 Vite 依赖指令与分块体积提示），日志 `typecheck.log`、`build.log`。`python frontend/preview.py` 通过全部 12 个 V2 视图及三档布局检查（`preview.log`）。
+- Edge 桌面回归全部通过：`desktop_import.py`、`desktop_parsing.py`、`desktop_archive.py`、`desktop_extraction.py`、`desktop_lab.py`、`desktop_risks.py`、`desktop_settings.py`、`desktop_library.py`、`desktop_agents.py`、`desktop_revisions.py`、`desktop_qa.py`。使用隔离 `--test-root D:/contract-risk-analyzer/storage/tests/05/final/run/desktop`，涉及模型/知识库/智能体的脚本另传 `--artifact-root D:/contract-risk-analyzer/storage`；各日志与产物目录位于 `storage/tests/05/final/run/`。覆盖设置、知识检索、多智能体降级与核验、按需修订采纳闭环、问答流式/取消/引用定位/重启，以及 1280×720、1366×768、1920×1080 三档布局。
+- 数据库迁移：以 `storage/tests/04/migration/fixture-0004.sqlite3` 隔离副本执行 `backend.database.migrate` 两次，由 `0004_review_workflow` 升级至单一 head `0010_contract_qa`，核对原件字节、审查、工作流记录保留，新增 `review_agent_runs`、`review_revisions`、`review_qa_messages` 等表，`integrity_check=ok` 且外键检查为空；日志 `storage/tests/05/final/run/migration.log`。单元测试同时覆盖各阶段旧库升级与删除级联。
+- 复用第三批锁定模型 `storage/experiments/batch03-recovery-01/` 与语料版本 `zh-contracts-v2`，未重新训练、未运行 GPU 训练或评测；测试仅 CPU。未写入演示库、未发起真实付费调用（费用 0 元）。所有云端调用以 `httpx.MockTransport` 或无密钥零外发路径验证，未执行真实 DeepSeek 调用。
+
+### 知识与运行产物
+
+- 知识版本 `zh-contract-knowledge-v1` 位于 `storage/knowledge/zh-contract-knowledge-v1/`，索引位于 `storage/indexes/zh-contract-knowledge-v1/`，共 111 条、10 个来源；`items.json` SHA-256 `1d8a9793f9e5aa9f17c69fb2108630a2ce60f731bbea6087ffefabf5e9674c93`、`manifest.json` `f20e72a781dbf894e15b78722744fee9321626b4b14239330312f2efb0e637e0`、`evaluation.json` `c64189fdead6fe24956a8560e6558d49cea12641f15c3fa4ec9cbef0ddd6549f`、`bm25.json` `814641ea747503ca7d7faf58a2ae9085b3957b14ea209bbec4970458e7eb5767`、`vectors.faiss` `65fa520bad86bbe1737dd22d46a51123739147c431439d4f79f157e41c12e68d`、索引 `manifest.json` `d76c98534b092a688a68200bb483ed6c70058bef9a5ad62f98374f4bafc15f75`。查询集 `knowledge_eval/queries.json` SHA-256 `40a39b2a6ad80cb82dc86dba5c72077073e2a911e0e0f5177c43b7806a89de6d`，仓库来源/规则/查询集原始字节已由 `.gitattributes` 固定并与正式清单一致。
+- 39 条固定查询实测（CPU）：BM25 Recall@5 98.72%、MRR 96.15%；BGE+FAISS Recall@5 96.58%、MRR 95.73%；RRF 混合 Recall@5 98.72%、MRR 97.44%。最终验收执行 `contract_knowledge verify` 通过，并独立重跑 `evaluate`（`storage/tests/05/final/run/evaluation-recheck.json`）复核；日志 `knowledge-verify.log`、`knowledge-evaluate.log`。隔离重建 `storage/tests/05/review-fix/rebuild-final/` 的 `items.json`、`bm25.json`、`vectors.faiss` 与正式版本逐字节一致，评测结果/逐查询排序/查询集摘要一致（清单差异仅构建时间、耗时与隔离模型目录绝对路径）。指标基于小型策展知识库与单次标注查询集，不代表开放域法律检索效果。
+- BGE 中文向量模型固定本地缓存 `storage/cache/bge-small-zh-v1.5/8399f11f8da998fe932df2684586c92024219d05`（ModelScope `BAAI/bge-small-zh-v1.5`，config/model/tokenizer 摘要与 `docs/knowledge-base.md` 一致）。设置持久化在运行库同目录 `settings.json`（生产为 `storage/runtime/settings.json`），未改 schema 或演示库。
+
+### 真实与模拟边界及限制
+
+- 智能体语义审查、依据核验、条款修订与合同问答的真实 DeepSeek 调用未实测（无密钥、零付费）。启用前须按 `docs/deepseek-cloud.md` 与 `docs/system-settings.md` 核对官方计价、配置 `DEEPSEEK_API_KEY` 与有效期内 `DEEPSEEK_PRICING_VERIFIED_AT`，并在用户授权后人工发起。共享脱敏词汇边界导致含生僻词/自由表述的片段降级为 `unsafe_fragments`；云模型单次输出上限 256 token、修订最多一次调用、问答每次最多 3 个片段 600 字；缺失条款风险不支持自动生成修订草案；语义/修订/问答结果为待复核线索，不构成法律意见。
+- 已知限制：知识库为小型策展集合且查询集由开发助手一次性冻结、未做多人一致性校验；依据核验为本地确定性回查与适用条件规则核对，不做法律推理；模型加载状态为进程级；无真实云端质量与时延数据。
+
+### 归档
+
+本地验收先记录于 `f34e183`。2026 年 12 月 16 日按依赖顺序发表验收记录并回读状态：#4、#20、#15、#16、#17 均已关闭，父任务 #1 仍开放。代码、分支、标签和测试产物留在本地，未推送。[#4 验收留言](https://github.com/64922/contract-risk-analyzer/issues/4#issuecomment-7755754637) · [#20 验收留言](https://github.com/64922/contract-risk-analyzer/issues/20#issuecomment-7755756219) · [#15 验收留言](https://github.com/64922/contract-risk-analyzer/issues/15#issuecomment-7755757633) · [#16 验收留言](https://github.com/64922/contract-risk-analyzer/issues/16#issuecomment-7755759070) · [#17 验收留言](https://github.com/64922/contract-risk-analyzer/issues/17#issuecomment-7755760412) · [父任务 #1](https://github.com/64922/contract-risk-analyzer/issues/1)
+
+六个本轮临时工作树（`codex/issue-4`、`codex/issue-20`、`codex/issue-15`、`codex/issue-16`、`codex/issue-17`、`codex/batch-05-review`）的提交均已在集成历史中，工作树干净，经核对后解除关联并移除；各分支、主仓库和 `storage/tests/05/` 验收产物均保留。带注释的本地标签 `checkpoint-05` 指向包含本记录的归档提交，以 `git rev-parse 'checkpoint-05^{commit}'` 核验。第 6 批等待用户另行指令；启动时先核对本批交接、`checkpoint-05` 与 GitHub 原生依赖（#19 待 #16、#21 待 #6/#17/#18/#19/#20），不越批执行。

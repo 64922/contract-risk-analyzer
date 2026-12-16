@@ -8,11 +8,12 @@ from math import prod
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
-from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field, field_validator
 
+from backend.api_errors import failure
+from backend.model_state import mark_model_loaded
 from contract_corpus.annotation import SPLITS
 from contract_nlp.data import load_splits, sha256 as file_sha256
 from contract_nlp.inference import LOCK_SHA256, RUN_ID, ModelUnavailable, load_locked_entity, read_runtime_lock
@@ -136,10 +137,6 @@ class ArenaInput(BaseModel):
         return text
 
 
-def _error(status, message):
-    return HTTPException(status, detail={"message": message, "retryable": True, "trace_id": str(uuid4())})
-
-
 def lab_router(storage: Path) -> APIRouter:
     router = APIRouter(prefix="/api/lab")
     arena_slot = Lock()
@@ -154,7 +151,10 @@ def lab_router(storage: Path) -> APIRouter:
 
     @lru_cache(maxsize=len(METHODS))
     def predictor(method):
-        return load_locked_entity(storage, method)
+        loaded = load_locked_entity(storage, method)
+        if method != "rules":
+            mark_model_loaded(method)
+        return loaded
 
     @router.get("/experiment")
     def get_experiment():
@@ -162,7 +162,7 @@ def lab_router(storage: Path) -> APIRouter:
             return experiment()
         except ARTIFACT_ERRORS as error:
             logging.getLogger(__name__).warning("锁定实验不可用 %s", type(error).__name__)
-            raise _error(503, "锁定实验产物缺失或校验失败。请检查本机实验归档后重试。") from None
+            raise failure(503, "锁定实验产物缺失或校验失败。请检查本机实验归档后重试。") from None
 
     @router.get("/dataset")
     def get_dataset():
@@ -170,12 +170,12 @@ def lab_router(storage: Path) -> APIRouter:
             return dataset()
         except ARTIFACT_ERRORS as error:
             logging.getLogger(__name__).warning("冻结语料不可用 %s", type(error).__name__)
-            raise _error(503, "冻结语料缺失或校验失败。请检查本机数据集后重试。") from None
+            raise failure(503, "冻结语料缺失或校验失败。请检查本机数据集后重试。") from None
 
     @router.post("/arena")
     def compare(request: ArenaInput):
         if not arena_slot.acquire(blocking=False):
-            raise _error(409, "正在对比另一段原文，请稍后重试。")
+            raise failure(409, "正在对比另一段原文，请稍后重试。")
         try:
             methods = {}
             for method in METHODS:

@@ -44,9 +44,27 @@ class Operation(StrEnum):
 
 
 _TASKS = {
-    Operation.REVIEW: "识别片段中的风险或缺少的约定。",
-    Operation.REVISION: "根据片段提出修改建议。",
-    Operation.QUESTION: "回答片段中约定了什么，并指出证据不足之处。",
+    Operation.REVIEW: (
+        "识别片段中的权责失衡、模糊措辞、隐含负担或跨条款矛盾。只输出紧凑 JSON 数组，"
+        "每项含 category（imbalance/vague/implicit_burden/contradiction 或 payment/acceptance/"
+        "breach/termination/confidentiality/dispute/performance）、severity（high/medium/low）、"
+        "party（party_a/party_b/both）、title、trigger、quotes（合同原文精确片段数组，1 至 3 条）；"
+        "不要输出其他文字。"
+    ),
+    Operation.REVISION: (
+        "根据用户消息 JSON 数组提出合同条款修订建议。数组第一个元素是审查立场"
+        "（甲方/乙方/双方），第二个元素是经脱敏的核验结果与相关示范条款摘要，"
+        "最后一个元素是待修改的经脱敏合同原文片段；仅依据这些资料，且不编造未提供的依据。"
+        "只输出一个紧凑 JSON 对象，字段：replacement（建议替换文本）、reason（修改原因）、"
+        "impact（潜在影响）；不要输出其他字段或文字。"
+    ),
+    Operation.QUESTION: (
+        "根据用户消息 JSON 数组回答问题：第一个元素是问题或问题要点（编号 0），"
+        "其后是经脱敏的当前合同原文片段，依次编号为 1、2、3。只依据这些片段回答，"
+        "证据不足时明确说明无法确定，不得编造合同没有的约定或引用。只输出一个紧凑 JSON 对象，"
+        "字段：answer（中文回答）、evidence（引用的合同片段编号整数数组，可为空数组）；"
+        "不要输出其他字段或文字。"
+    ),
     Operation.AUGMENT: "生成语义等价的脱敏训练片段。",
     Operation.TRAINING: "说明片段中的关键条款。",
     Operation.DEMO: "总结片段中的关键条款。",

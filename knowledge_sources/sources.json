@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "retrieved_at": "2026-12-16",
+  "sources": {
+    "civil-code-2020": {
+      "publisher": "全国人民代表大会",
+      "title": "中华人民共和国民法典",
+      "version": "2020年5月28日通过，2021年1月1日起施行",
+      "url": "https://flk.npc.gov.cn/detail?id=ff808081729d1efe01729d50b5c500bf&title=中华人民共和国民法典",
+      "snapshot": "law/civil-code-2020.json",
+      "retrieved_at": "2026-12-16",
+      "summary": "民法典合同编通则及买卖合同、租赁合同、技术咨询和技术服务合同相关条文，用于合同审查依据参考。",
+      "usage": "法律法规公开电子文本，国家法律法规数据库官方文本快照；具体适用以官方最新发布文本为准，不构成法律意见。"
+    },
+    "sme-payment-regulation-2025": {
+      "publisher": "国务院",
+      "title": "保障中小企业款项支付条例",
+      "version": "国务院令第802号（2025年3月17日修订，2025年6月1日施行）",
+      "url": "https://www.gov.cn/zhengce/zhengceku/202503/content_7015405.htm",
+      "snapshot": "law/sme-payment-regulation-2025.json",
+      "retrieved_at": "2026-12-16",
+      "summary": "机关、事业单位和大型企业向中小企业采购付款期限、验收、非现金支付、保证金及逾期利息等规定。",
+      "usage": "行政法规公开文本，中国政府网官方页面快照；具体适用需核对主体身份与交易类型，不构成法律意见。"
+    },
+    "samr-sales-2023": {
+      "publisher": "北京市市场监督管理局、天津市市场监督管理委员会、河北省市场监督管理局",
+      "title": "京津冀地区工业品买卖合同（BTHF-2023-0102）",
+      "version": "BTHF-2023-0102",
+      "url": "https://htsfwb.samr.gov.cn/View?id=8c9b5b96-d6f9-437a-b82d-7e1872ae50ab",
+      "snapshot": "contracts/sales.html",
+      "retrieved_at": "2026-12-14",
+      "summary": "市场监管部门公开工业品买卖合同示范文本，包含结算、交付、检验、违约责任和争议解决等参考条款。",
+      "usage": "公开示范文本，供公众查阅、下载和订约参照；保留署名与出处，空白内容需当事人协商填写。"
+    },
+    "samr-service-2023": {
+      "publisher": "国家市场监督管理总局",
+      "title": "医疗美容消费服务合同（市场监管总局2023版）",
+      "version": "市场监管总局2023版",
+      "url": "https://htsfwb.samr.gov.cn/View?id=bbcf53a7-ef29-4191-b8c4-fae70a85f284",
+      "snapshot": "contracts/service.html",
+      "retrieved_at": "2026-12-14",
+      "summary": "市场监管部门公开医疗美容消费服务合同示范文本，包含服务费用、冷静期解除、双方义务、违约责任和争议解决条款。",
+      "usage": "公开示范文本，供公众查阅、下载和订约参照；保留署名与出处，医疗美容服务另有行业监管要求。"
+    },
+    "samr-lease-2025": {
+      "publisher": "国家市场监督管理总局",
+      "title": "城镇房屋租赁合同（市场监管总局2025版）",
+      "version": "市场监管总局2025版",
+      "url": "https://htsfwb.samr.gov.cn/View?id=2340996b-882d-47a4-b74d-c30784628737",
+      "snapshot": "contracts/lease.html",
+      "retrieved_at": "2026-12-14",
+      "summary": "市场监管部门公开城镇房屋租赁合同示范文本，包含租金、押金、交付返还、保密、违约责任和争议解决条款。",
+      "usage": "公开示范文本，供公众查阅、下载和订约参照；保留署名与出处，空白内容需当事人协商填写。"
+    }
+  }
+}

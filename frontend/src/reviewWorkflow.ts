@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {request} from './contractApi'
+import {record} from './reviewEvidence'
 
 export const workflowNodes=['document','elements','rules','semantics','merge','retrieval','verification','result'] as const
 export type WorkflowNode=typeof workflowNodes[number]
@@ -17,17 +18,16 @@ export type Workflow={
  nodes:Record<WorkflowNode,Stage>
 }
 
-const isObject=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null
 const oneOf=(values:readonly string[],value:unknown)=>typeof value==='string'&&values.includes(value)
 const isCount=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0
 function isWorkflow(value:unknown):value is Workflow{
- if(!isObject(value)||!isObject(value.nodes))return false
+ if(!record(value)||!record(value.nodes))return false
  const {nodes}=value
  return isCount(value.sequence)&&isCount(value.attempt)&&isCount(value.completed)
   &&oneOf(workflowStates,value.status)&&typeof value.retryable==='boolean'&&typeof value.result_available==='boolean'
   &&workflowNodes.every(name=>{
    const stage=nodes[name]
-   return isObject(stage)&&oneOf(nodeStates,stage.status)&&typeof stage.summary==='string'
+   return record(stage)&&oneOf(nodeStates,stage.status)&&typeof stage.summary==='string'
     &&(stage.elapsed_ms===null||isCount(stage.elapsed_ms))
   })
 }

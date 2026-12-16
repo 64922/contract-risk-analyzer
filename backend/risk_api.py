@@ -6,9 +6,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.documents import failure
+from backend.api_errors import failure
 from backend.models import Review, ReviewRiskSnapshot, Workflow
 from backend.review_risks import read_snapshot
+from backend.revisions import agent_adoption, completed_revision_draft, local_adoption
 from backend.workflow import ACTIVE, now
 
 
@@ -49,10 +50,13 @@ def risk_router(worker):
                 raise failure(409, "风险处理状态已变更，请重新读取后重试。")
             adoption = current["adoption"]
             if change.state == "adopted":
-                suggestion = risk.get("suggestion")
-                if suggestion is None:
+                draft = completed_revision_draft(db, key, risk_id)
+                if draft is not None:
+                    adoption = agent_adoption(draft, now())
+                elif risk.get("suggestion") is not None:
+                    adoption = local_adoption(risk["suggestion"], now())
+                else:
                     raise failure(409, "此风险暂无可采纳的修改建议。")
-                adoption = {"suggestion": suggestion, "adopted_at": now()}
             snapshot.decisions = snapshot.decisions | {risk_id: {
                 "state": change.state, "revision": current["revision"] + 1, "adoption": adoption,
             }}

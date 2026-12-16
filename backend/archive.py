@@ -8,7 +8,8 @@ from sqlalchemy import Engine, delete, literal, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from backend.documents import Confirmation, UploadDrafts, detail_query, failure, review_detail, review_summary
+from backend.api_errors import failure
+from backend.documents import Confirmation, UploadDrafts, detail_query, review_detail, review_summary
 from backend.models import Document, Review, Workflow
 from backend.workflow import QueueFull, enqueue
 

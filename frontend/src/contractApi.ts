@@ -94,7 +94,8 @@ function reviewList(value: unknown): value is ReviewList {
   && value.recent.every(savedSummary)
 }
 
-export async function request<T>(path: string, valid: (value: unknown)=>value is T, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, valid: (value: unknown)=>value is T, options?: RequestInit,
+ invalidMessage = '本机服务返回的合同信息格式错误，请重试。'): Promise<T> {
  let response: Response
  try {
   response = await fetch('/api' + path, options)
@@ -107,7 +108,7 @@ export async function request<T>(path: string, valid: (value: unknown)=>value is
   throw new Error(object(detail)&&nonempty(detail.message)?detail.message:'本机服务暂时无法处理请求，请重试。')
  }
  const data: unknown = await response.json().catch(() => null)
- if(!valid(data))throw new Error('本机服务返回的合同信息格式错误，请重试。')
+ if(!valid(data))throw new Error(invalidMessage)
  return data
 }
 

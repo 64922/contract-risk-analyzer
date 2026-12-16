@@ -1,3 +1,13 @@
 # 保留 V2 快照校验清单对应文件的原始字节，避免跨平台检出时自动转换换行。
 frontend/** -text
 docs/ui-v2/** -text
+# 固定查询集按文件字节摘要校验，仓库与工作区固定使用 LF 字节。
+knowledge_eval/** -text
+# 保留知识来源快照（法规 JSON、示范文本 HTML、查询集及规则快照）的原始字节，避免跨平台换行转换。
+knowledge_sources/** -text
+# 保留官方示范文本 HTML 快照原始字节与其正文摘要一致。
+knowledge_sources/contracts/*.html -text whitespace=-trailing-space
+# 本地规则文档与规则声明/检查代码也会写入知识清单摘要，固定仓库字节避免跨平台换行转换。
+docs/risk-rules.md -text
+backend/rule_catalog.py -text
+backend/rule_checks.py -text
