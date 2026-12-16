@@ -3,7 +3,7 @@ import {ArrowRight, Check, FileText, ShieldCheck} from 'lucide-react'
 import {ReactFlow,Position,Background,useReactFlow,useStoreApi} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import {Art} from './Art'
-import {fileFormat,contractTypes,reviewStances,type Confirmation} from './contractApi'
+import {fileFormat,contractTypes,reviewStances,limitPartyField,type Confirmation} from './contractApi'
 import {useReviewWorkflow,workflowNodes,type WorkflowNode} from './reviewWorkflow'
 import {contracts,roles,stance,analyze,numeral,type Task} from './samples'
 
@@ -53,18 +53,18 @@ export function Confirm({task,set,start,imported}:{task:Task,set:(t:Task)=>void,
    }}>
     {name} {imported?(imported.settings.party_roles?.[i]??'审查'):(roles[id]?.[i]??'审查')}{side===i&&<Check size={16}/>}</button>)}</div>
    {parties.map((v,i)=><label className="field" key={i}>{stance[i]}
-    <input readOnly={locked} maxLength={60} value={v} onChange={e=>{
+    <input readOnly={locked} value={v} onChange={e=>{
      if(imported){
       const next:[string,string]=[...imported.settings.parties]
-      next[i]=e.target.value
+      next[i]=limitPartyField(e.target.value)
       imported.update({...imported.settings,parties:next})
-     }else set({...task,parties:parties.map((p,j)=>i===j?e.target.value:p)})
+     }else set({...task,parties:parties.map((p,j)=>i===j?limitPartyField(e.target.value):p)})
     }}/></label>)}
    {imported&&parties.map((_,i)=><label className="field" key={i}>{stance[i]}业务角色
-    <input readOnly={locked} maxLength={60} placeholder="按合同填写（选填）" value={imported.settings.party_roles?.[i]??''}
+    <input readOnly={locked} placeholder="按合同填写（选填）" value={imported.settings.party_roles?.[i]??''}
      onChange={e=>{
       const next:[string|null,string|null]=[...(imported.settings.party_roles??[null,null])]
-      next[i]=e.target.value||null
+      next[i]=limitPartyField(e.target.value)||null
       imported.update({...imported.settings,party_roles:next})
      }}/></label>)}
    <label className="cloud"><ShieldCheck size={20}/>云端增强分析<input type="checkbox" checked={imported?imported.settings.cloud_enabled??false:cloud}

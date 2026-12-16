@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from backend.agents.qa_messages import CLOUD_MESSAGES, DISABLED_NOTICE, INSUFFICIENT_LOCAL_NOTICE
+from backend.agents.qa_messages import (
+    CLOUD_MESSAGES, CLOUD_REVIEW_NOTICE, DISABLED_NOTICE, INSUFFICIENT_LOCAL_NOTICE,
+)
 from backend.agents.validation import InvalidModelOutput, validate_question_output
 from backend.qa_retrieval import build_local_summary, contract_anchor_valid
 
@@ -126,15 +128,14 @@ def cloud_success_spec(
             continue
         valid_contract.append(deepcopy(citation))
     final_citations = valid_contract + knowledge_citations
-    if valid_contract:
-        evidence_status, review_required, notice = "sufficient", False, ""
-    else:
-        evidence_status, review_required = "pending_review", True
-        notice = "模型回答未引用可核验的合同原文或引用无效，已忽略无效引用；证据不足，已标为待复核。"
+    notice = (
+        CLOUD_REVIEW_NOTICE if valid_contract
+        else "模型回答未引用可核验的合同原文或引用无效，已忽略无效引用；证据不足，已标为待复核。"
+    )
     return _spec(
         status="completed", terminal="done", mode="cloud",
         answer=validated["answer"], citations=final_citations, notice=notice,
-        evidence_status=evidence_status, review_required=review_required, rejected=rejected,
+        evidence_status="pending_review", review_required=True, rejected=rejected,
     )
 
 

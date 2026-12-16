@@ -126,4 +126,31 @@ with sync_playwright() as pw:
             assert page.get_by_role("checkbox", name="默认启用云端增强").is_visible()
             page.get_by_text("离线预览 · 无法连接本机服务", exact=False).wait_for()
     assert not errors, errors
+    page.close()
+
+    # 单独核对已冻结的示例交互，正式构建继续验证离线失败与重试路径。
+    frozen = Path(__file__).resolve().parents[1] / "docs" / "ui-v2" / "review.html"
+    page = browser.new_page()
+    page.set_default_timeout(3500)
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    for width, height in ((1280,720),(1920,1080),(1366,768)):
+        page.set_viewport_size({"width":width,"height":height})
+        page.goto(frozen.as_uri(), wait_until="networkidle")
+        click("知识库")
+        click("关键词")
+        results = page.locator(".knowledge .sheet").nth(1).locator("button")
+        assert results.count() == 1
+        click("向量")
+        assert results.count() == 3
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+        page.screenshot(path=root/f"frozen-library-{width}.png",full_page=True)
+        click("实验中心")
+        click("模型竞技场")
+        assert page.locator(".tag4").count() > 0
+        page.get_by_text("仅显示差异").click()
+        assert page.locator(".tag4").count() == 0
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+        page.screenshot(path=root/f"frozen-arena-{width}.png",full_page=True)
+        print(f"V2 冻结交互 知识库 / 模型竞技场 {width}×{height} OK")
+    assert not errors, errors
     browser.close()

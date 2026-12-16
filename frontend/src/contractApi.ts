@@ -1,6 +1,11 @@
 export const contractTypes = ['sale', 'service', 'lease', 'other'] as const
 export const reviewStances = ['party_a', 'party_b', 'neutral'] as const
 
+const partyFieldLimit = 60
+export const limitPartyField = (value: string) => Array.from(value).slice(0,partyFieldLimit).join('')
+const isPartyField = (value: unknown): value is string =>
+ typeof value === 'string' && Array.from(value).length <= partyFieldLimit
+
 export type Confirmation = {
  contract_type: typeof contractTypes[number]
  parties: [string, string]
@@ -48,7 +53,7 @@ const nonempty = (value: unknown): value is string =>
 const identifier = (value: unknown): value is string =>
  typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
 const parties = (value: unknown): value is [string, string] =>
- Array.isArray(value) && value.length === 2 && value.every(name=>typeof name==='string' && name.length<=60)
+ Array.isArray(value) && value.length === 2 && value.every(isPartyField)
 
 const metric = (value: unknown): value is number|null =>
  value===null||typeof value==='number'&&Number.isSafeInteger(value)&&value>=0
@@ -59,7 +64,7 @@ function savedSummary(value: unknown): value is SavedSummary {
   && (reviewStances as readonly unknown[]).includes(value.stance)
   && parties(value.parties) && value.parties.every(nonempty)
   && (value.party_roles===undefined||Array.isArray(value.party_roles)&&value.party_roles.length===2
-   && value.party_roles.every(role=>role===null||typeof role==='string'&&role.length<=60))
+   && value.party_roles.every(role=>role===null||isPartyField(role)))
   && typeof value.cloud_enabled==='boolean'
   && (value.risk_level===null||typeof value.risk_level==='string'&&['high','medium','low'].includes(value.risk_level))
   && metric(value.risk_count) && (value.risk_coverage===null||value.risk_coverage==='full'||value.risk_coverage==='reduced')
@@ -80,7 +85,7 @@ function parsedBody(value: Record<string, unknown>): boolean {
   && segment.original[0]>=0&&segment.original[0]<segment.original[1]&&segment.original[1]<=length)
 }
 
-const savedReview = (id: string) => (value: unknown): value is SavedReview =>
+export const savedReview = (id: string) => (value: unknown): value is SavedReview =>
  savedSummary(value) && value.id===id && 'document_id' in value && identifier(value.document_id) && parsedBody(value)
 
 const uploadedContract = (value: unknown): value is UploadedContract =>

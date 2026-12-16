@@ -1,17 +1,18 @@
 import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import * as Dialog from '@radix-ui/react-dialog'
-import {motion, MotionConfig} from 'motion/react'
+import {domAnimation, LazyMotion, m, MotionConfig} from 'motion/react'
 import {PanelLeft, LayoutDashboard, FolderOpen, Library, FlaskConical, Settings2, Upload, ArrowUpRight, FileText, ChevronRight, LockKeyhole, X, ChevronDown, Check} from 'lucide-react'
 import {Art} from './Art'
 import './style.css'
 
-import {contracts,create,analyze,stance,type Task} from './samples'
+import {contracts,create,analyze,clauses,companies,numeral,roles,stance,type Task} from './samples'
 import {getSettings} from './settingsApi'
 import {Confirm,Scan,ScanReview} from './Flow'
-import {fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
+import {contractTypes,fileFormat,listSaved,readReview,rerunReview,saveConfirmation,uploadContract,type Confirmation,type SavedReview,type ReviewList,type UploadedContract} from './contractApi'
 import {Reader} from './Reader'
 import {Report} from './Report'
+import {SavedReport} from './SavedReport'
 import {Lab} from './Lab'
 import {LibraryPage,Archive,Settings} from './Tools'
 import './review.css'
@@ -32,10 +33,11 @@ function Home(){
  const mode='C'
  const [initialPage,initialReview]=location.hash.slice(1).split('/')
  const offlinePreview=location.protocol==='file:'
- const [page,setPage]=useState(pages.includes(initialPage)?initialPage:'home')
- const [reviewRoute,setReviewRoute]=useState(
-  !offlinePreview&&['scan','reader'].includes(initialPage)&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null,
- )
+ const restoredReview=!offlinePreview&&['scan','reader','report'].includes(initialPage)
+  &&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(initialReview??'')?initialReview:null
+ const initialPageAvailable=offlinePreview||nav.length>pages.indexOf(initialPage)||initialPage==='report'||restoredReview
+ const [page,setPage]=useState(pages.includes(initialPage)&&initialPageAvailable?initialPage:'home')
+ const [reviewRoute,setReviewRoute]=useState(restoredReview)
  const [collapsed,collapse]=useState(false)
  const [cloud,setCloud]=useState(offlinePreview)
  const [tasks,save]=useState(()=>[0,1,2].map(i=>create(i,3-i)))
@@ -84,7 +86,7 @@ function Home(){
  const routeDocument=imported?.saved&&imported.document.id===reviewRoute?imported.document:null
  const {attempt:restoreAttempt}=reviewRestore
  useEffect(()=>{
-  if(!reviewRoute||routeDocument)return
+  if(!reviewRoute||routeDocument||page==='report')return
   const controller=new AbortController()
   setReviewRestore({attempt:restoreAttempt,error:''})
   void readReview(reviewRoute,controller.signal).then(document=>{
@@ -93,7 +95,7 @@ function Home(){
    if(!controller.signal.aborted)setReviewRestore({attempt:restoreAttempt,error:error.message})
   })
   return ()=>controller.abort()
- },[reviewRoute,routeDocument,restoreAttempt])
+ },[page,reviewRoute,routeDocument,restoreAttempt])
  function open(t:Task,again=false){
   setImported(null)
   set(again?{...t,cloud,decisions:[0,0,0]}:t)
@@ -142,10 +144,22 @@ function Home(){
    show({title:'无法选择合同',tag:'本机合同',body:'请一次选择一份非空的文本型 PDF、DOCX 或 TXT 合同。'})
    return
   }
+  importFile(file)
+ }
+ function openExample(id:number){
+  if(offlinePreview){open(create(id,0),true);return}
+  const name='仿真示例-'+contracts[id][0]
+  const body=[name,...clauses(id,companies).map(([heading,text],i)=>'第'+numeral[i]+'条 '+heading+'\n'+text)].join('\n')
+  importFile(new File([body],name+'.txt',{type:'text/plain'}),{
+   contract_type:contractTypes[id],parties:[companies[0],companies[1]],
+   party_roles:[roles[id][0],roles[id][1]],stance:'party_b',
+  })
+ }
+ function importFile(file:File,example?:Omit<Confirmation,'cloud_enabled'>){
   void runImport('无法选择合同',async current=>{
    const document=await uploadContract(file)
    if(!current())return
-   setImported({document,saved:false,settings:{contract_type:'other',parties:document.suggested_parties,stance:'neutral',cloud_enabled:cloud}})
+   setImported({document,saved:false,settings:{...(example??{contract_type:'other',parties:document.suggested_parties,stance:'neutral'}),cloud_enabled:cloud}})
    go('confirm')
   })
  }
@@ -209,14 +223,19 @@ function Home(){
     {reviewRestore.error?<><span role="alert">{reviewRestore.error}</span><button onClick={()=>setReviewRestore({attempt:restoreAttempt+1,error:''})}>重试</button></>:<span role="status">正在读取合同…</span>}
     <button onClick={()=>go('home')}>返回工作台</button>
    </div>}
-   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader key={imported?.saved?imported.document.id:task.key} {...{task,selected,select,decide,go}} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
-   {page==='report'&&<Report task={task} back={()=>go('reader')}/>}
+   {((page==='reader'&&(!reviewRoute||routeDocument))||page==='edit')&&<Reader key={imported?.saved?imported.document.id:task.key} {...{task,selected,select,decide}} go={view=>go(view,view==='report'?routeDocument?.id??null:null)} reportAvailable={offlinePreview||!!routeDocument} edit={page==='edit'} imported={imported?.saved ? imported.document : undefined}/>}
+   {page==='report'&&(reviewRoute
+    ?<SavedReport key={reviewRoute} id={reviewRoute} back={()=>go('reader',reviewRoute)}/>
+    :offlinePreview?<Report task={task} back={()=>go('reader')}/>:<div className="bar">
+     <span role="alert">缺少有效的审查任务编号，请从合同档案或审查工作台打开报告。</span>
+     <button onClick={()=>go('home')}>返回工作台</button>
+    </div>)}
    {page==='archive'&&<Archive tasks={tasks} remove={n=>save(tasks.filter(v=>v.key!==n))} open={open} local={offlinePreview?undefined:{busy:pending,open:(id,again)=>openSaved(id,again,'archive')}}/>}
    {page==='library'&&<LibraryPage/>}
    {page==='lab'&&<Lab/>}
    {page==='settings'&&<Settings cloud={cloud} onCloudChange={setCloud} count={tasks.length} offlinePreview={offlinePreview} manage={()=>go('archive')}/>}
    {page==='home'&&<>
-   <motion.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
+   <m.section key={mode} initial={{opacity:.65,y:6}} animate={{opacity:1,y:0}} className={'hero '+(drag?'drag':'')}
     onDragOver={e=>{e.preventDefault();setDrag(true)}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDrag(false)}}
     onDrop={e=>{e.preventDefault();setDrag(false);pick(e.dataTransfer.files)}}>
     <Art mode={mode}/>
@@ -229,11 +248,11 @@ function Home(){
       <span>或拖拽文件至此<br/>文本型 PDF、DOCX、TXT</span>
      </div>
     </div>
-   </motion.section>
+   </m.section>
    <input hidden type="file" ref={input} accept=".txt,.pdf,.docx" onChange={e=>{pick(e.target.files);e.target.value=''}}/>
    <div className="samples">
     <b>体验示例</b>
-    {contracts.map(([title,type,,Icon],i)=><button key={title} onClick={()=>open(create(i,0),true)}>
+    {contracts.map(([title,type,,Icon],i)=><button key={title} disabled={pending||undefined} onClick={()=>openExample(i)}>
      <Icon size={19}/>{type}合同 <ArrowUpRight size={15}/></button>)}
    </div>
    <div className="lower">
@@ -292,4 +311,4 @@ function Home(){
   </Dialog.Root>
  </div>
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><Home/></MotionConfig>)
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><LazyMotion features={domAnimation}><Home/></LazyMotion></MotionConfig>)

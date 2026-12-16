@@ -128,3 +128,16 @@ td progress{display:block;width:74px;height:7px;accent-color:var(--accent)}
  .a4{zoom:1!important;box-shadow:none;print-color-adjust:exact}
  .a4+.a4{break-before:page}
 }
+.reportMeasure{position:fixed;left:-10000px;top:0;width:210mm;visibility:hidden;pointer-events:none}
+.savedReportPaper>.bar span{min-width:0;text-align:right}
+.reportBody{display:flow-root}
+.reportBody [data-report-text]{white-space:pre-wrap}
+.reportElements{table-layout:fixed}
+.reportElements th:first-child{width:24%}
+.reportElements th:nth-child(2){width:18%}
+.reportElements td{vertical-align:top}
+@media print{
+ .reportMeasure{display:none}
+}
+.reportDirectory{max-height:calc(100vh - 440px);overflow:auto;scrollbar-gutter:stable}
+.reportDirectory .datum{margin-bottom:10px}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 
 from fastapi.testclient import TestClient
 import httpx
@@ -58,6 +59,33 @@ def test_question_output_validation_rejects_forged_fields_and_drops_bad_indices(
     assert validate_question_output(fenced, 2)["evidence"] == [2]
 
 
+def test_cloud_claim_with_valid_citation_still_requires_review(tmp_path, monkeypatch, built_storage):
+    from backend.database import migrate
+
+    configure_cloud(monkeypatch)
+
+    async def handle(request):
+        return cloud_response(json.dumps({
+            "answer": "交付验收合格后7日内付款。", "evidence": [1],
+        }, ensure_ascii=False) if is_question_call(request) else "[]")
+
+    db = tmp_path / "cloud-unverified-claim.sqlite3"
+    migrate(db)
+    with TestClient(
+        app_for(db, built_storage, cloud_transport=httpx.MockTransport(handle)),
+        base_url="http://127.0.0.1",
+    ) as client:
+        review_id, _ = start_review(client, body=CLOUD_BODY, cloud_enabled=True)
+        wait_review(client, review_id)
+        terminal = ask(client, review_id, "付款期限是多少？")[-1][2]
+        assert terminal["status"] == "completed" and terminal["mode"] == "cloud"
+        assert "7日内付款" in terminal["answer"]
+        anchor = next(c for c in terminal["citations"] if c["kind"] == "contract")
+        assert "31日内付款" in anchor["text"]
+        assert terminal["evidence_status"] == "pending_review"
+        assert terminal["review_required"] is True and "据引文复核" in terminal["notice"]
+
+
 def test_cloud_answer_streams_validated_citations_redacts_outbound_and_persists(
     tmp_path, monkeypatch, built_storage, caplog,
 ):
@@ -92,8 +120,8 @@ def test_cloud_answer_streams_validated_citations_redacts_outbound_and_persists(
         assert [event_id for event_id, _, _ in events] == list(range(1, len(events) + 1))
         terminal = events[-1][2]
         assert terminal["status"] == "completed" and terminal["mode"] == "cloud"
-        assert terminal["evidence_status"] == "sufficient" and terminal["review_required"] is False
-        assert terminal["notice"] == "" and terminal["error"] is None
+        assert terminal["evidence_status"] == "pending_review" and terminal["review_required"] is True
+        assert "据引文复核" in terminal["notice"] and terminal["error"] is None
         assert terminal["model_calls"] == 1
         deltas = [data["delta"] for _, name, data in events if name == "delta"]
         assert len(deltas) >= 2
@@ -145,6 +173,23 @@ def test_cloud_answer_streams_validated_citations_redacts_outbound_and_persists(
         assert saved["status"] == "completed" and saved["answer"] == terminal["answer"]
         assert saved["citations"] == terminal["citations"]
         assert saved["question"] == "合同金额是多少？"
+        assert saved["evidence_status"] == "pending_review" and saved["review_required"] is True
+
+    # 构造升级之前的存档，再由公开历史接口读取。
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "UPDATE review_qa_messages SET payload = json_set(payload, '$.evidence_status', 'sufficient', "
+            "'$.review_required', json('false'), '$.notice', '') WHERE id = ?",
+            (saved["id"],),
+        )
+    with TestClient(
+        app_for(db, built_storage, cloud_transport=transport),
+        base_url="http://127.0.0.1",
+    ) as restarted:
+        old = restarted.get(f"/api/reviews/{review_id}/qa").json()["messages"][0]
+        assert old["evidence_status"] == "pending_review" and old["review_required"] is True
+        assert "据引文复核" in old["notice"]
+        assert old["answer"] == saved["answer"] and old["citations"] == saved["citations"]
 
 
 def test_model_invalid_or_forged_citations_are_dropped_or_rejected(
@@ -187,7 +232,7 @@ def test_model_invalid_or_forged_citations_are_dropped_or_rejected(
 
         first = ask(client, review_id, "合同金额是多少？")[-1][2]
         assert first["status"] == "completed" and first["mode"] == "cloud"
-        assert first["evidence_status"] == "sufficient"
+        assert first["evidence_status"] == "pending_review" and first["review_required"] is True
         assert first["rejected_citations"]["count"] == 3
         assert first["rejected_citations"]["reasons"] == {"out_of_range": 2, "invalid_index": 1}
         assert all(c["kind"] != "contract" or CLOUD_BODY[c["start"]:c["end"]] == c["text"]

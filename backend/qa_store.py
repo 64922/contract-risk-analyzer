@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import func, inspect, select, text as sql_text
 from sqlalchemy.orm import Session
 
+from backend.agents.qa_messages import CLOUD_REVIEW_NOTICE
 from backend.models import Review, ReviewQaMessage
 
 
@@ -36,6 +37,12 @@ def message_view(row: ReviewQaMessage) -> dict:
     payload = row.payload if isinstance(row.payload, dict) else {}
     citations = row.citations if isinstance(row.citations, list) else []
     rejected = payload.get("rejected_citations")
+    notice = payload.get("notice")
+    evidence_status = payload.get("evidence_status")
+    review_required = bool(payload.get("review_required", False))
+    if row.status == "completed" and payload.get("mode") == "cloud" and evidence_status == "sufficient":
+        # 旧记录的依据状态仅核对了引用锚点，读出时按现有问答语义展示。
+        evidence_status, review_required, notice = "pending_review", True, CLOUD_REVIEW_NOTICE
     return {
         "id": row.id,
         "review_id": row.review_id,
@@ -45,9 +52,9 @@ def message_view(row: ReviewQaMessage) -> dict:
         "status": row.status,
         "mode": payload.get("mode"),
         "cloud_enabled": bool(payload.get("cloud_enabled", False)),
-        "evidence_status": payload.get("evidence_status"),
-        "review_required": bool(payload.get("review_required", False)),
-        "notice": payload.get("notice") if isinstance(payload.get("notice"), str) else "",
+        "evidence_status": evidence_status,
+        "review_required": review_required,
+        "notice": notice if isinstance(notice, str) else "",
         "citations": deepcopy(citations),
         "rejected_citations": deepcopy(rejected) if isinstance(rejected, dict) else {"count": 0, "reasons": {}},
         "error": deepcopy(payload.get("error")),

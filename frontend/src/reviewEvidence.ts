@@ -11,7 +11,7 @@ const clauseNames:Record<string,string>={
 export type Span={start:number,end:number,text:string}
 type Entity=Span&{label:string,source:string,normalized:{value:string,currency?:string}|null}
 type Clause=Span&{labels:string[],sources:Record<string,string[]>}
-type Extraction={status:'available',entities:Entity[],clauses:Clause[]}|{status:'pending'|'unavailable',message:string}
+export type Extraction={status:'available',entities:Entity[],clauses:Clause[]}|{status:'pending'|'unavailable',message:string}
 export type Evidence=Span&{id:string,name:string,detail:string,kind:'entity'|'clause',row:number}
 
 export const record=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null
@@ -20,7 +20,7 @@ export const span=(item:Record<string,unknown>,source:string[])=>typeof item.sta
  &&typeof item.end==='number'&&Number.isSafeInteger(item.start)&&Number.isSafeInteger(item.end)
  &&item.start>=0&&item.end>item.start&&item.end<=source.length&&source.slice(item.start,item.end).join('')===item.text
 
-function valid(value:unknown,source:string[]):value is Extraction{
+export function isExtraction(value:unknown,source:string[]):value is Extraction{
  if(!record(value))return false
  if(value.status==='pending'||value.status==='unavailable')return typeof value.message==='string'
  return value.status==='available'&&Array.isArray(value.entities)&&Array.isArray(value.clauses)
@@ -45,7 +45,7 @@ export function useEvidence(id:string|undefined,source:string[]){
   let timer:ReturnType<typeof setTimeout>
   async function load(reviewId:string){
    try{
-    const data=await request('/reviews/'+reviewId+'/extraction',(value):value is Extraction=>valid(value,source),{signal:controller.signal})
+    const data=await request('/reviews/'+reviewId+'/extraction',(value):value is Extraction=>isExtraction(value,source),{signal:controller.signal})
     if(controller.signal.aborted)return
     setError('')
     setLoaded({id:reviewId,data})
