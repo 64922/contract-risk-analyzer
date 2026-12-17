@@ -77,7 +77,8 @@ def _quotes_from_item(item: dict) -> list | None:
     return quotes
 
 
-def validate_semantic_output(content: str, body: str, stance: str) -> dict:
+def validate_semantic_output(content: str, body: str, stance: str, *,
+                             sent: list[tuple[str, str]] | None = None) -> dict:
     """返回已通过校验的发现；不合法条目不进入风险，也不伪造锚点。"""
     raw_items = decode_model_json(content)
     if stance not in {"neutral", "party_a", "party_b"}:
@@ -122,6 +123,13 @@ def validate_semantic_output(content: str, body: str, stance: str) -> dict:
         anchors = []
         quote_invalid = False
         for quote in quotes:
+            if sent is not None and isinstance(quote, str):
+                originals = [original for masked, original in sent if masked == quote]
+                if len(originals) > 1 or (originals and body.count(originals[0]) != 1):
+                    quote_invalid = True
+                    break
+                if originals:
+                    quote = originals[0]
             located = _locate_quote(quote, body, lines)
             if located is None:
                 quote_invalid = True

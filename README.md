@@ -48,25 +48,51 @@
 
 ## 快速开始
 
-### 前置条件
+### 日常启动
 
-- Windows 与 PowerShell（启动脚本为 `start.ps1`；交付验收环境为 Windows、Python 3.11.18、Node.js 24.15.0、pnpm 11.25.0 与本机 Edge，见[交付验收报告](docs/delivery.md)）。
-- 已安装 conda；Node.js 与 pnpm（命令使用 `corepack pnpm`，也可直接使用 `pnpm`）。
-- 无需 API Key 即可运行本地工作流。仅在需要云端增强时设置 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_PRICING_VERIFIED_AT`，运行条件见 [DeepSeek 安全调用](docs/deepseek-cloud.md)。前端预览与 Edge 回归需要本机 Edge。
+在仓库根目录打开 PowerShell。已完成安装并保存 DeepSeek 密钥后，每次只需运行一条命令。
 
-### 安装与启动
+```powershell
+.\deepseek.ps1
+```
 
-在仓库根目录执行以下 PowerShell 命令。已有 `contract-risk` 环境时，从 `conda activate` 继续。
+待服务启动后打开 [契衡工作台](http://127.0.0.1:8765/)。保持终端开启，按 `Ctrl+C` 停止服务。两种启动脚本默认都使用 8765 端口，切换前先停止旧服务。
+
+| 场景 | PowerShell 命令 |
+|---|---|
+| 首次使用或通过剪贴板更换密钥 | `.\deepseek.ps1 -FromClipboard` |
+| 使用已保存的密钥，首次使用时可隐藏输入 | `.\deepseek.ps1` |
+| 重新隐藏输入密钥 | `.\deepseek.ps1 -ResetKey` |
+| 不加载脚本保存的密钥 | `.\start.ps1` |
+
+### 首次安装
+
+准备 Windows、PowerShell、Conda、Node.js 和 pnpm。验收环境使用 Python 3.11、Node.js 24 和 pnpm 11，详见[交付验收报告](docs/delivery.md)。以下命令在仓库根目录执行。已有 `contract-risk` 环境时跳过第一行，已安装 pnpm 时可将 `corepack pnpm` 替换为 `pnpm`。
 
 ```powershell
 conda env create -f environment.yml
 conda activate contract-risk
 python -m pip install -r requirements.txt
 corepack pnpm --dir frontend install --frozen-lockfile
-.\start.ps1 -Build
+corepack pnpm --dir frontend run build
 ```
 
-`start.ps1 -Build` 先构建前端再启动后端；之后启动可省略 `-Build`，复用现有构建。启动脚本接受 `-StorageRoot`（存储根目录，默认 `storage`）、`-ArtifactRoot`（独立的已验收模型产物目录）和 `-Port`（默认 8765）。也可以直接调用后端入口：
+构建完成后选择一种方式启动。仅使用本地审查时，运行 `.\start.ps1` 并在合同确认页关闭「云端增强分析」，无需密钥。使用 DeepSeek 时继续下一节。
+
+### 首次配置 DeepSeek
+
+1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建密钥。在项目根目录运行 `.\deepseek.ps1 -FromClipboard`。
+2. **等终端出现提示后再复制完整密钥**，回到终端直接按回车，无需粘贴。此选项会读取剪贴板，配置成功后会替换已保存的密钥。用完请清除剪贴板及其历史记录。
+3. 对照[官方计价](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)核对脚本显示的模型和费率。仅在一致时输入 `Y`，脚本将保存配置并启动服务。核验有效期为 24 小时，过期后需重启并再次核验，无需重新输入密钥。
+4. 打开「设置 → 云端与隐私」，开启「默认启用云端增强」，点击「检查 DeepSeek 连接」。真实连接测试可能产生少量费用。新任务在确认页核对「云端增强分析」，历史任务需选择「重新审查」才能更改开关。
+
+脚本使用当前 Windows 账户加密保存密钥，配置文件位于 `%LOCALAPPDATA%\Qiheng\deepseek.xml`。删除该文件可清除本机保存的配置。脚本启动期间自动设置 `DEEPSEEK_API_KEY` 和 `DEEPSEEK_PRICING_VERIFIED_AT`，退出后恢复原值。请勿提交密钥或配置文件。详见 [DeepSeek 安全调用](docs/deepseek-cloud.md)。
+
+### 构建与自定义启动
+
+`deepseek.ps1` 优先使用 `$HOME\anaconda3\envs\contract-risk\python.exe`，找不到时使用当前终端的 `python`。如果 Conda 安装在其他位置，请先执行 `conda activate contract-risk`。修改前端后，在启动前重新执行 `corepack pnpm --dir frontend run build`。
+
+`start.ps1 -Build` 可一次完成前端构建和服务启动。`start.ps1` 支持 `-StorageRoot`（默认 `storage`）、`-ArtifactRoot`（独立模型产物目录）和 `-Port`（默认 8765）。也可直接调用后端入口。
 
 ```powershell
 python -m backend --storage-root <存储根绝对路径> [--artifact-root <产物根绝对路径>] [--port 8765] [--api-only]
@@ -75,7 +101,7 @@ python -m backend --storage-root <存储根绝对路径> [--artifact-root <产�
 ### 预期结果
 
 - 终端正常启动后，打开本机工作台 <http://127.0.0.1:8765/> 进入工作台首页；服务只监听 IPv4 回环地址。独立离线定稿预览可在浏览器打开 `docs/ui-v2/review.html`（V2 定稿原型，使用独立示例数据）。
-- 首页可拖放或选择合同文件，或点击买卖、服务、租赁三类仿真示例：示例使用 V2 正文生成带「仿真示例」标记的 UTF-8 TXT，走同一套上传、确认、审查、档案和报告流程。
+- 首页可拖放或选择[演示合同](演示合同/)中的三份 TXT 文件，或点击买卖、服务、租赁三类仿真示例：示例使用 V2 正文生成带「仿真示例」标记的 UTF-8 TXT，走同一套上传、确认、审查、档案和报告流程。
 - 在确认页核对或修正合同类型与签约主体，选择审查立场后启动；进度页显示真实节点状态、输出和耗时，断线或刷新后可恢复。
 - 仅安装基础依赖、尚无本机模型与知识索引产物时，仍可完成解析和本地规则降级审查；完整要素抽取、关键条款和 BGE 向量检索需要下节的本机产物。
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import re
 
 from backend.agents.qa_messages import (
     CLOUD_MESSAGES, CLOUD_REVIEW_NOTICE, DISABLED_NOTICE, INSUFFICIENT_LOCAL_NOTICE,
@@ -27,6 +28,30 @@ def _clue_evidence(contract_citations: list[dict]) -> tuple[str, bool]:
     if contract_citations:
         return "sufficient", False
     return "insufficient", True
+
+
+def local_fact_spec(question: str, citations: list[dict], body: str, parsed: dict | None) -> dict | None:
+    # 数字在外发前统一替换，直接引用本机有明确数值和条件的完整句子。
+    rules = (
+        (r"合同(?:总金额|金额|总价|价款)(?:是|为)?多少(?:钱|元)?",
+         r"合同(?:总金额|总价|价款)(?:为|是)?(?:人民币)?\d+(?:,\d{3})*(?:\.\d+)?元"),
+        (r"保密期限(?:是|有)?多久", r"保密.*期限.{0,30}\d+(?:年|个月|日|天)"),
+        (r"违约金(?:怎么|如何)(?:算|计算)", r"按.+\d+(?:\.\d+)?%.*违约金"),
+        (r"(?:付款期限(?:是|有)?多久|什么时候付款|何时付款)",
+         r"(?:\d+(?:日|天|个工作日)内|每月\d+日前)(?:支付|付款)"),
+    )
+    for query, pattern in rules:
+        if not re.fullmatch(query, question.rstrip("？?")):
+            continue
+        hits = [c for c in citations if re.search(pattern, "".join(c["text"].split()))
+                and contract_anchor_valid(body, parsed, c["start"], c["end"], c["text"])]
+        if hits:
+            return _spec(
+                status="completed", terminal="done", mode="local",
+                answer="\n".join(c["text"] for c in hits), citations=hits,
+                notice="已直接引用本机合同原文，未向云端发送内容。", evidence_status="sufficient",
+            )
+    return None
 
 
 def disabled_spec(*, question: str, contract_citations: list[dict],

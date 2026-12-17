@@ -110,6 +110,31 @@ def test_upgrade_from_0007_preserves_old_records_and_agent_api_reports_unavailab
         assert client.delete(path).status_code == 200
 
 
+@pytest.mark.parametrize("elapsed,expected", [(25.125, "completed"), (61, "failed")])
+def test_first_hybrid_search_includes_model_startup(monkeypatch, elapsed, expected):
+    from backend.agents import retrieval, tools
+
+    now = 0.0
+    monkeypatch.setattr(retrieval, "monotonic", lambda: now)
+    monkeypatch.setattr(tools, "monotonic", lambda: now)
+
+    class Searcher:
+        def search(self, query, **kwargs):
+            nonlocal now
+            now += elapsed
+            return [{"id": "law-1"}]
+
+    stage = run_retrieval_stage(
+        review_id="cold", contract_type="sale", semantic={"findings": [{"source_id": "sem-1"}]},
+        searcher_loader=Searcher, stop_check=lambda: None,
+    )
+    assert stage["status"] == expected
+    if expected == "completed":
+        assert stage["by_finding"] == {"sem-1": ["law-1"]}
+    else:
+        assert stage["reason"] == "timeout" and not stage["items"]
+
+
 def test_real_knowledge_retrieval_and_verification_with_main_storage(monkeypatch):
     root = os.environ.get("CONTRACT_RISK_TEST_ARTIFACTS")
     if not root:

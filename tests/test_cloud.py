@@ -41,6 +41,21 @@ def test_missing_key_stops_before_transport(tmp_path, monkeypatch):
     assert result.status == "missing_key"
 
 
+@pytest.mark.parametrize("key,expected", [
+    ("  sk-example.a+b/c~==\r\n", "unknown_pricing"),
+    ("sk-" + "a" * 300, "unknown_pricing"),
+    ("sk-***", "missing_key"),
+    ("sk-ab cd", "missing_key"),
+    ("sk-ab\r\nHeader: value", "missing_key"),
+])
+def test_key_checked_before_pricing(tmp_path, monkeypatch, key, expected):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", key)
+    result = asyncio.run(CloudClient(tmp_path, enabled=True).complete(
+        Operation.DEMO, ("甲方应支付货款。",), SensitiveValues(empty_categories_verified=True)
+    ))
+    assert result.status == expected
+
+
 def test_wire_contains_only_redacted_selected_fragments(tmp_path, monkeypatch):
     configure(monkeypatch)
     sent = []

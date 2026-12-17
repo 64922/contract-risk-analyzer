@@ -20,7 +20,7 @@ from backend.knowledge_runtime import KnowledgeRepository
 from backend.models import Document, Review
 from backend.qa_answer import (
     cloud_failure_spec, cloud_success_spec, disabled_spec, insufficient_spec,
-    retrieval_failure_spec, unsafe_fragments_spec,
+    local_fact_spec, retrieval_failure_spec, unsafe_fragments_spec,
 )
 from backend.qa_retrieval import local_retrieval, normalize_question, select_outbound_fragments
 from backend.sensitive import review_sensitive_values
@@ -367,6 +367,11 @@ class QaService:
                         knowledge_citations=knowledge_cits,
                     )
                     async for line in emit_result(spec):
+                        yield line
+                    return
+                fact = local_fact_spec(job.question, contract_cits, job.body, job.parsed)
+                if fact:
+                    async for line in emit_result(fact):
                         yield line
                     return
                 fragments, outbound_citations, fragment_error = select_outbound_fragments(

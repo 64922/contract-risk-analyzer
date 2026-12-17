@@ -11,7 +11,8 @@ class AgentLimits:
 
 # 语义审查最多发起三次模型调用，每次最多三个脱敏片段；依据核验只做本地检索回查。
 SEMANTIC_LIMITS = AgentLimits(model_calls=3, tool_calls=4, timeout_seconds=45.0)
-RETRIEVAL_LIMITS = AgentLimits(model_calls=0, tool_calls=6, timeout_seconds=15.0)
+# 首次混合检索会在 search 内加载 BGE，Windows 实测冷启动超过 25 秒。
+RETRIEVAL_LIMITS = AgentLimits(model_calls=0, tool_calls=6, timeout_seconds=60.0)
 VERIFICATION_LIMITS = AgentLimits(model_calls=0, tool_calls=12, timeout_seconds=15.0)
 # 条款修订按需单次执行：最多一次模型调用与四次只读工具调用。
 REVISION_LIMITS = AgentLimits(model_calls=1, tool_calls=4, timeout_seconds=30.0)

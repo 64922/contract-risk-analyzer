@@ -49,7 +49,8 @@ _TASKS = {
         "每项含 category（imbalance/vague/implicit_burden/contradiction 或 payment/acceptance/"
         "breach/termination/confidentiality/dispute/performance）、severity（high/medium/low）、"
         "party（party_a/party_b/both）、title、trigger、quotes（合同原文精确片段数组，1 至 3 条）；"
-        "不要输出其他文字。"
+        "只报告最重要的一项风险，没有风险返回 []。quotes 必须逐字复制输入数组中完整的元素，"
+        "保留所有【数值】等占位符和标点，不猜测隐藏值。不要输出其他文字。"
     ),
     Operation.REVISION: (
         "根据用户消息 JSON 数组提出合同条款修订建议。数组第一个元素是审查立场"
@@ -127,8 +128,9 @@ class CloudClient:
     ) -> CloudResult:
         if not self._enabled:
             return CloudResult("disabled")
-        key = os.environ.get("DEEPSEEK_API_KEY", "")
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", key):
+        key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+        # RFC 6750 的 Bearer 凭据可含标点和尾部填充，禁止内部空白及换行。
+        if len(key) > 4096 or not re.fullmatch(r"[a-zA-Z0-9._~+/-]+=*", key):
             return CloudResult("missing_key")
         if not isinstance(operation, Operation):
             return CloudResult("unsafe_fragments")

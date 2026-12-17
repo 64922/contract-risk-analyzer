@@ -4,6 +4,8 @@
 
 ## 编排与工作流节点
 
+语义审查要求模型每次只报告最重要的一项风险，并完整引用输入片段。仅含签约主体的行不参与审查。对于经数字替换、空白清理或标点归一化的引文，本机按本次请求的完整脱敏文本精确回查原句，再验证原文位置。多条候选对应同一脱敏引文时拒绝该引文，占位符不作通配符使用。
+
 工作流仍按 V2 的 8 个节点展示和持久化：`document → elements → rules → semantics → merge → retrieval → verification → result`。`document`、`elements`、`rules`、`result` 继续由可终止子进程执行；`semantics`、`merge`、`retrieval`、`verification` 由真实的 `langgraph.graph.StateGraph` 图编排，节点与连线为：
 
 ```text
@@ -18,7 +20,7 @@ START → semantics（风险审查智能体）→ merge（本地规则 + 语义�
 | 节点/智能体 | 职责 | 白名单工具 | 调用与时长限制 |
 | --- | --- | --- | --- |
 | `semantics` 风险审查智能体 | 在本地规则与要素结果基础上识别权责失衡、模糊措辞、隐含负担、跨条款矛盾 | 只读 `read_contract_fragments`（按行读取本任务合同片段）与 `read_local_review_context`（读取本任务持久化的规则编号/类别/标题/等级/主体/触发/锚点及要素/条款标签摘要） | 最多 3 次模型调用；工具上限 4 次；阶段总时长 45 秒；单次云调用另受 `cloud_timeout`（默认 10 秒）限制 |
-| `retrieval` 检索节点 | 依据语义风险候选调用本机 BM25 + BGE 向量 RRF 混合检索 | 只读 `search_knowledge` | 最多 6 次检索工具调用（只读），阶段总时长 15 秒；每次最多返回 3 条 |
+| `retrieval` 检索节点 | 依据语义风险候选调用本机 BM25 + BGE 向量 RRF 混合检索 | 只读 `search_knowledge` | 最多 6 次只读检索，阶段总时限 60 秒，含首次加载 BGE 的时间，每次最多返回 3 条 |
 | `verification` 依据核验智能体 | 对每项语义风险回查本次检索结果、来源摘要与适用条件；不足或伪造引用标待复核 | 只读 `get_knowledge_item` | 最多 12 次工具调用，阶段总时长 15 秒 |
 
 - 工具注册由 `backend/agents/tools.py` 的白名单工具箱控制：未授权工具直接拒绝，调用次数或截止时间越界即停止并记录失败类别；不存在任意文件、网络、数据库写入或壳体执行工具。

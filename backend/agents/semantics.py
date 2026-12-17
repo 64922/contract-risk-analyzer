@@ -87,7 +87,9 @@ def _select_groups(
         if not text or len(text) > MAX_FRAGMENT_CHARS or "\n" in text or "\r" in text:
             continue
         # 先在本机复验共享脱敏边界，未通过的片段绝不进入外发候选。
-        if redact((text,), sensitive) is None:
+        safe = redact((text,), sensitive)
+        # 仅含签约主体的行在脱敏后不提供任何权利义务证据。
+        if not safe or re.fullmatch(r"(?:(?:甲方|乙方|买方|卖方|出租方|承租方):【主体】[,。;]?)+", safe[0]):
             continue
         score = len(_CUES.findall(text)) * 10 + min(len(text), 60)
         if _overlaps(segment, [(a, b) for a, b, _ in clause_spans]):
@@ -231,7 +233,11 @@ def run_semantic_stage(*, review_id: str, body: str, stance: str, sensitive: Sen
                     audit, model_calls, tool_calls,
                 )
             try:
-                validated = validate_semantic_output(result.content, body, stance)
+                # 只在本机回查本次实际外发的脱敏文本，避免将占位符作为通配符。
+                masked = redact(group, sensitive)
+                validated = validate_semantic_output(
+                    result.content, body, stance, sent=list(zip(masked, group, strict=True)),
+                )
             except InvalidModelOutput:
                 logger.info("语义审查阶段 review=%s status=failed reason=invalid_output calls=%s",
                             review_id, model_calls)
